@@ -81,14 +81,45 @@ jobs:
             release
           include-hidden-files: true
 
-      # installers and update files of the published release
+      # installers and update files of the published release. The hosting sometimes
+      # drops the FTPS data connection, so every upload gets up to three tries;
+      # a later try sends only what is still missing.
       - name: Upload the release
+        id: rel1
+        continue-on-error: true
         if: env.DEPLOY == 'true' && env.REL != ''
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
+          timeout: 120000
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          local-dir: release/
+          server-dir: ${{ vars.FTP_DIR || './' }}
+          state-name: .ftp-deploy-release.json
+      - name: Upload the release (2nd try)
+        if: steps.rel1.outcome == 'failure'
+        id: rel2
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          timeout: 120000
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          local-dir: release/
+          server-dir: ${{ vars.FTP_DIR || './' }}
+          state-name: .ftp-deploy-release.json
+      - name: Upload the release (3rd try)
+        if: steps.rel2.outcome == 'failure'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          timeout: 120000
           protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
           local-dir: release/
           server-dir: ${{ vars.FTP_DIR || './' }}
@@ -96,12 +127,51 @@ jobs:
 
       # the pages; downloads/ and updates/ on the server are left alone here
       - name: Upload the site
+        id: site1
+        continue-on-error: true
         if: env.DEPLOY == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
+          timeout: 120000
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          local-dir: site/
+          server-dir: ${{ vars.FTP_DIR || './' }}
+          state-name: .ftp-deploy-site.json
+          exclude: |
+            **/.git*
+            **/.git*/**
+            downloads/**
+            updates/**
+      - name: Upload the site (2nd try)
+        if: steps.site1.outcome == 'failure'
+        id: site2
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          timeout: 120000
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          local-dir: site/
+          server-dir: ${{ vars.FTP_DIR || './' }}
+          state-name: .ftp-deploy-site.json
+          exclude: |
+            **/.git*
+            **/.git*/**
+            downloads/**
+            updates/**
+      - name: Upload the site (3rd try)
+        if: steps.site2.outcome == 'failure'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          timeout: 120000
           protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
           local-dir: site/
           server-dir: ${{ vars.FTP_DIR || './' }}
@@ -126,12 +196,51 @@ jobs:
           test -f demo/myroots-server/index.php
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Upload the demo
+        id: demo1
+        continue-on-error: true
         if: steps.demo.outputs.ready == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.DEMO_FTP_SERVER || secrets.FTP_SERVER }}
           username: ${{ secrets.DEMO_FTP_USERNAME || secrets.FTP_USERNAME }}
           password: ${{ secrets.DEMO_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+          timeout: 120000
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          local-dir: demo/myroots-server/
+          server-dir: ${{ vars.DEMO_FTP_DIR }}
+          state-name: .ftp-deploy-demo.json
+          exclude: |
+            data/**
+            config.php
+            media/**
+            */media/**
+      - name: Upload the demo (2nd try)
+        if: steps.demo1.outcome == 'failure'
+        id: demo2
+        continue-on-error: true
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.DEMO_FTP_SERVER || secrets.FTP_SERVER }}
+          username: ${{ secrets.DEMO_FTP_USERNAME || secrets.FTP_USERNAME }}
+          password: ${{ secrets.DEMO_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+          timeout: 120000
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          local-dir: demo/myroots-server/
+          server-dir: ${{ vars.DEMO_FTP_DIR }}
+          state-name: .ftp-deploy-demo.json
+          exclude: |
+            data/**
+            config.php
+            media/**
+            */media/**
+      - name: Upload the demo (3rd try)
+        if: steps.demo2.outcome == 'failure'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.DEMO_FTP_SERVER || secrets.FTP_SERVER }}
+          username: ${{ secrets.DEMO_FTP_USERNAME || secrets.FTP_USERNAME }}
+          password: ${{ secrets.DEMO_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+          timeout: 120000
           protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
           local-dir: demo/myroots-server/
           server-dir: ${{ vars.DEMO_FTP_DIR }}
