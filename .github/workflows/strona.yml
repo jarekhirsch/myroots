@@ -184,7 +184,8 @@ jobs:
 
       # demo.myroots.cc (MyRoots Server) updated to the released version, as its
       # manual says: the new files over the old ones, except data/, config.php
-      # and the public photos (media/). Only when the variable DEMO_FTP_DIR is
+      # and the public photos (media/). lib/.htaccess is skipped too: the server
+      # writes it itself (same content), so FTP may not overwrite it. Only when the variable DEMO_FTP_DIR is
       # set (the demo folder as the FTP account sees it). A demo on another FTP
       # account: secrets DEMO_FTP_SERVER, DEMO_FTP_USERNAME, DEMO_FTP_PASSWORD.
       - name: Server files for the demo
@@ -214,6 +215,7 @@ jobs:
             config.php
             media/**
             */media/**
+            lib/.htaccess
       - name: Upload the demo (2nd try)
         if: steps.demo1.outcome == 'failure'
         id: demo2
@@ -233,6 +235,7 @@ jobs:
             config.php
             media/**
             */media/**
+            lib/.htaccess
       - name: Upload the demo (3rd try)
         if: steps.demo2.outcome == 'failure'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
@@ -250,6 +253,7 @@ jobs:
             config.php
             media/**
             */media/**
+            lib/.htaccess
 
       # Cloudflare keeps files; with the secrets CLOUDFLARE_API_TOKEN (permission
       # "Cache Purge") and CLOUDFLARE_ZONE_ID the cache is emptied after an upload
