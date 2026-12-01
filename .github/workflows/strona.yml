@@ -8,6 +8,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Tag of a published release to deploy again (e.g. v3.2.0); empty = only the site'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -21,6 +26,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       DEPLOY: ${{ secrets.FTP_SERVER != '' }}
+      # the release to deploy: the published one, or the tag given by hand
+      REL: ${{ github.event.release.tag_name || inputs.release }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -33,7 +40,7 @@ jobs:
       - name: Version
         id: ver
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then v="${{ github.event.release.tag_name }}"; else v="$(node -p "require('./package.json').version")"; fi
+          if [ -n "$REL" ]; then v="$REL"; else v="$(node -p "require('./package.json').version")"; fi
           echo "version=${v#v}" >> "$GITHUB_OUTPUT"
 
       - name: Build the site
@@ -43,13 +50,13 @@ jobs:
         run: python3 strona/zrodla/build.py
 
       - name: Installers and update files of the release
-        if: github.event_name == 'release'
+        if: env.REL != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           V: ${{ steps.ver.outputs.version }}
         run: |
           mkdir -p assets release/downloads release/updates
-          gh release download "${{ github.event.release.tag_name }}" -D assets
+          gh release download "$REL" -D assets
           ls -la assets
           cp_if() { f=$(ls assets/$1 2>/dev/null | head -1); if [ -n "$f" ]; then cp "$f" "release/downloads/$2"; echo "$2 <- $f"; fi; }
           cp_if "*_universal.dmg" MyRoots-mac.dmg
@@ -76,7 +83,7 @@ jobs:
 
       # installers and update files of the published release
       - name: Upload the release
-        if: env.DEPLOY == 'true' && github.event_name == 'release'
+        if: env.DEPLOY == 'true' && env.REL != ''
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -105,6 +112,36 @@ jobs:
             downloads/**
             updates/**
 
+      # demo.myroots.cc (MyRoots Server) updated to the released version, as its
+      # manual says: the new files over the old ones, except data/, config.php
+      # and the public photos (media/). Only when the variable DEMO_FTP_DIR is
+      # set (the demo folder as the FTP account sees it). A demo on another FTP
+      # account: secrets DEMO_FTP_SERVER, DEMO_FTP_USERNAME, DEMO_FTP_PASSWORD.
+      - name: Server files for the demo
+        id: demo
+        if: env.DEPLOY == 'true' && env.REL != '' && vars.DEMO_FTP_DIR != ''
+        run: |
+          test -f release/downloads/myroots-server.zip || { echo "No myroots-server.zip in the release: demo not updated."; exit 0; }
+          mkdir -p demo && unzip -q release/downloads/myroots-server.zip -d demo
+          test -f demo/myroots-server/index.php
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Upload the demo
+        if: steps.demo.outputs.ready == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.DEMO_FTP_SERVER || secrets.FTP_SERVER }}
+          username: ${{ secrets.DEMO_FTP_USERNAME || secrets.FTP_USERNAME }}
+          password: ${{ secrets.DEMO_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          local-dir: demo/myroots-server/
+          server-dir: ${{ vars.DEMO_FTP_DIR }}
+          state-name: .ftp-deploy-demo.json
+          exclude: |
+            data/**
+            config.php
+            media/**
+            */media/**
+
       # Cloudflare keeps files; with the secrets CLOUDFLARE_API_TOKEN (permission
       # "Cache Purge") and CLOUDFLARE_ZONE_ID the cache is emptied after an upload
       - name: Empty the Cloudflare cache
@@ -121,4 +158,4 @@ jobs:
         if: env.DEPLOY == 'true' && github.event_name != 'push'
         run: |
           sleep 45
-          node scripts/check-live.mjs "${{ github.event_name == 'release' && steps.ver.outputs.version || '' }}"
+          node scripts/check-live.mjs "${{ env.REL != '' && steps.ver.outputs.version || '' }}"
