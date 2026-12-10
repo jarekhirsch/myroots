@@ -1310,8 +1310,11 @@ pub struct ExportOptions {
     /// Reference photos as `media/<id>.<ext>` (for an archive export).
     pub media: bool,
     pub pets: bool,
-    /// Only published records.
+    /// Only published records (working notes left out too).
     pub published_only: bool,
+    /// Living people only with their name, sex and family links (GEDCOM RESN privacy):
+    /// no dates, places, notes, photos or other facts.
+    pub hide_living: bool,
     pub app_version: String,
     pub tree_name: String,
     /// Translated names of standard events (as for the import), so that
@@ -1329,6 +1332,7 @@ impl Default for ExportOptions {
             media: false,
             pets: true,
             published_only: false,
+            hide_living: false,
             app_version: String::new(),
             tree_name: String::new(),
             event_names: HashMap::new(),
@@ -1413,6 +1417,57 @@ pub fn ext_for_mime(mime: &str) -> &'static str {
 }
 
 pub fn export(db: &Database, ctx: &Ctx, o: &ExportOptions) -> String {
+    if !o.hide_living && !o.published_only {
+        return export_all(db, ctx, o);
+    }
+    // A file for other people: a copy without what they should not get.
+    let mut d = db.clone();
+    let max_age = db.settings.max_age;
+    let mut living: Vec<Id> = Vec::new();
+    for p in d.persons.values_mut() {
+        p.research.clear();
+        if o.hide_living && crate::life::is_alive(p, max_age, ctx.today) {
+            living.push(p.id);
+            *p = Person {
+                id: p.id,
+                status: p.status,
+                first_name: p.first_name.clone(),
+                last_name: p.last_name.clone(),
+                gender: p.gender,
+                mother: p.mother,
+                mother_rel: p.mother_rel,
+                father: p.father,
+                father_rel: p.father_rel,
+                ..Default::default()
+            };
+        }
+    }
+    let living: HashSet<Id> = living.into_iter().collect();
+    for u in d.unions.values_mut() {
+        if living.contains(&u.a) && u.b.map(|b| living.contains(&b)).unwrap_or(true) {
+            // a family of living people: only that they are a couple
+            *u = Union { id: u.id, a: u.a, b: u.b, partner_first_name: u.partner_first_name.clone(), partner_last_name: u.partner_last_name.clone(), informal: u.informal, ..Default::default() };
+        }
+    }
+    let mut out = export_all(&d, ctx, o);
+    if !living.is_empty() {
+        // RESN privacy on each living person, as other programs expect
+        let mut marked = String::with_capacity(out.len() + living.len() * 16);
+        for line in out.lines() {
+            marked += line;
+            marked.push('\n');
+            if let Some(x) = line.strip_prefix("0 @I").and_then(|r| r.strip_suffix("@ INDI")) {
+                if x.parse::<Id>().map(|id| living.contains(&id)).unwrap_or(false) {
+                    marked += "1 RESN privacy\n";
+                }
+            }
+        }
+        out = marked;
+    }
+    out
+}
+
+fn export_all(db: &Database, ctx: &Ctx, o: &ExportOptions) -> String {
     let persons: BTreeMap<Id, &Person> = db.persons.iter().filter(|(_, p)| !o.published_only || p.status == Status::Published).map(|(k, v)| (*k, v)).collect();
     // Families: (father, mother) → children
     #[derive(Default)]
@@ -1879,6 +1934,22 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
     use crate::life;
+
+    #[test]
+    fn export_for_others_keeps_living_people_private() {
+        let c = Ctx::new(0, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+        let mut db = Database::new(0);
+        let kid = Person { first_name: "Ola".into(), last_name: "Nowak".into(), birth_date: "2001-04-02".into(), birth_place: "Lublin".into(), research: "<p>tajne</p>".into(), ..Default::default() };
+        let gran = Person { first_name: "Zofia".into(), last_name: "Nowak".into(), birth_date: "1900".into(), death_date: "1980".into(), research: "<p>trop</p>".into(), ..Default::default() };
+        let k = crate::ops::create_person(&mut db, &c, kid, crate::ops::RelationEdits::default()).unwrap();
+        crate::ops::create_person(&mut db, &c, gran, crate::ops::RelationEdits::default()).unwrap();
+        let full = export(&db, &c, &ExportOptions::default());
+        assert!(full.contains("Lublin") && full.contains("tajne"));
+        let shared = export(&db, &c, &ExportOptions { hide_living: true, ..Default::default() });
+        assert!(!shared.contains("Lublin") && !shared.contains("2001") && !shared.contains("tajne") && !shared.contains("trop"));
+        assert!(shared.contains("Ola /Nowak/") && shared.contains("1980"));
+        assert!(shared.contains(&format!("0 @I{k}@ INDI\n1 RESN privacy\n")));
+    }
 
     #[test]
     fn deep_nesting_does_not_overflow_the_stack() {

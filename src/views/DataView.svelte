@@ -58,7 +58,8 @@
   let gedMode = $state('update');
   let preview = $state<GedcomReport | null>(null);
   let result = $state<GedcomReport | null>(null);
-  let exp = $state({ notes: true, attrs: true, sources: true, places: true, pets: true, published_only: false });
+  // a GEDCOM file usually goes to other people: living people only by name unless unticked
+  let exp = $state({ notes: true, attrs: true, sources: true, places: true, pets: true, published_only: false, hide_living: true });
 
   const EVENT_NAMES = () => ({
     BAPM: t('Baptism'), CHR: t('Christening'), CONF: t('Confirmation'), FCOM: t('First communion'), BURI: t('Burial'), CREM: t('Cremation'),
@@ -371,6 +372,7 @@
           <label class="check"><input type="checkbox" bind:checked={exp.places} /> {t('Place coordinates')}</label>
           <label class="check"><input type="checkbox" bind:checked={exp.pets} /> {t('Pets')}</label>
           <label class="check"><input type="checkbox" bind:checked={exp.published_only} /> {t('Only published people')}</label>
+          <label class="check"><input type="checkbox" bind:checked={exp.hide_living} /> {t('Living people: only the name and family links')}</label>
         </div>
         <button class="btn primary" onclick={exportGed} disabled={busy}><FileDown size={16} /> {t('Export GEDCOM')}</button>
       </section>

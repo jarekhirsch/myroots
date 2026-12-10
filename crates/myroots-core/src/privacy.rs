@@ -67,6 +67,11 @@ impl Policy {
         }
     }
 
+    /// Are living people left out of the website (not only censored)?
+    pub fn hides_living(&self) -> bool {
+        self.active && self.level == "hide_living"
+    }
+
     pub fn should_censor(&self) -> bool {
         self.active && self.level == "censor_living"
     }

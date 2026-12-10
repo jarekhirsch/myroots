@@ -5,12 +5,56 @@
 
 /// Photo bytes without metadata (unknown formats are returned unchanged).
 pub fn strip(bytes: &[u8], mime: &str) -> Vec<u8> {
-    let out = match mime {
+    clean(bytes, mime).unwrap_or_else(|| bytes.to_vec())
+}
+
+/// Photo bytes surely without metadata, or None when that cannot be done (a
+/// damaged file, or a format such as HEIC or AVIF that is not read here). The
+/// family website then shows the thumbnail made by the app instead, which never
+/// carries metadata.
+pub fn clean(bytes: &[u8], mime: &str) -> Option<Vec<u8>> {
+    match mime {
         "image/jpeg" | "image/jpg" | "image/pjpeg" => strip_jpeg(bytes),
         "image/png" => strip_png(bytes),
+        "image/webp" => strip_webp(bytes),
+        // GIF has no EXIF and is passed as it is
+        "image/gif" => Some(bytes.to_vec()),
         _ => None,
-    };
-    out.unwrap_or_else(|| bytes.to_vec())
+    }
+}
+
+/// WebP (RIFF): the EXIF and XMP chunks go, and their flags in VP8X are cleared.
+fn strip_webp(b: &[u8]) -> Option<Vec<u8>> {
+    if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WEBP" {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len());
+    out.extend_from_slice(&b[..12]);
+    let mut i = 12;
+    while i + 8 <= b.len() {
+        let id = &b[i..i + 4];
+        let len = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
+        let padded = len + (len & 1);
+        if i + 8 + len > b.len() {
+            return None;
+        }
+        let end = (i + 8 + padded).min(b.len());
+        match id {
+            b"EXIF" | b"XMP " => {}
+            b"VP8X" => {
+                let start = out.len();
+                out.extend_from_slice(&b[i..end]);
+                if len >= 1 {
+                    out[start + 8] &= !(0x08 | 0x04); // EXIF and XMP present flags
+                }
+            }
+            _ => out.extend_from_slice(&b[i..end]),
+        }
+        i = end;
+    }
+    let size = (out.len() - 8) as u32;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    Some(out)
 }
 
 fn strip_jpeg(b: &[u8]) -> Option<Vec<u8>> {
@@ -185,6 +229,34 @@ mod tests {
         assert_eq!(read_orientation(&s[p..]), Some(6));
         // idempotent
         assert_eq!(strip(&s, "image/jpeg"), s);
+    }
+
+    #[test]
+    fn webp_loses_exif_and_xmp() {
+        let chunk = |id: &[u8], data: &[u8]| {
+            let mut c = id.to_vec();
+            c.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            c.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                c.push(0);
+            }
+            c
+        };
+        let mut body = b"WEBP".to_vec();
+        body.extend(chunk(b"VP8X", &[0x0C, 0, 0, 0, 1, 0, 0, 1, 0, 0]));
+        body.extend(chunk(b"VP8 ", b"picture"));
+        body.extend(chunk(b"EXIF", b"GPS 52.2N 21.0E"));
+        body.extend(chunk(b"XMP ", b"<x:xmpmeta/>"));
+        let mut webp = b"RIFF".to_vec();
+        webp.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        webp.extend(body);
+        let out = clean(&webp, "image/webp").unwrap();
+        assert!(!out.windows(3).any(|w| w == b"GPS"));
+        assert!(!out.windows(4).any(|w| w == b"xmpm"));
+        assert!(out.windows(7).any(|w| w == b"picture"));
+        assert_eq!(out[20] & 0x0C, 0, "VP8X flags cleared");
+        assert_eq!(u32::from_le_bytes([out[4], out[5], out[6], out[7]]) as usize, out.len() - 8);
+        assert!(clean(b"not a picture", "image/heic").is_none());
     }
 
     #[test]

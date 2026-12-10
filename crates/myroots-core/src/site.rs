@@ -154,7 +154,12 @@ pub fn public_db(db: &Database, ctx: &Ctx) -> Database {
         if let Some(md) = db.media.get(&m) {
             let mut md = md.clone();
             md.origin.clear();
-            md.tags.retain(|t| t.person.map(|p| markable.contains(&p)).unwrap_or(true));
+            // file names often hold names and dates (Anna_Kowalska_2015.jpg): a neutral one instead
+            md.file_name = format!("{}.{}", m, crate::gedcom::ext_for_mime(&md.mime));
+            // a name typed on a photo (not linked to a person) may be of someone living:
+            // left out when the website leaves living people out
+            let unlinked = !pol.hides_living();
+            md.tags.retain(|t| t.person.map(|p| markable.contains(&p)).unwrap_or(unlinked));
             // face descriptors stay on the device
             for t in md.tags.iter_mut() {
                 t.face.clear();
@@ -207,10 +212,22 @@ pub fn public_db(db: &Database, ctx: &Ctx) -> Database {
     if !s.suggestions.endpoint.trim().to_ascii_lowercase().starts_with("https://") {
         s.suggestions.endpoint.clear();
     }
+    // the address is not written plainly, so robots collecting addresses from pages do not find it
+    if !s.suggestions.email.is_empty() {
+        s.suggestions.email = obscure_email(&s.suggestions.email);
+    }
     out.settings = s;
     out.meta.version = db.meta.version;
     out.meta.next_id = db.meta.next_id;
     out
+}
+
+/// "anna@example.com" → "b64r:" + Base64 of the reversed address (decoded by the website
+/// only when the suggestion form is sent, see SuggestDialog.svelte).
+pub fn obscure_email(e: &str) -> String {
+    use base64::Engine as _;
+    let rev: String = e.trim().chars().rev().collect();
+    format!("b64r:{}", base64::engine::general_purpose::STANDARD.encode(rev.as_bytes()))
 }
 
 #[derive(Serialize, Debug)]
@@ -266,15 +283,22 @@ pub fn write<W: Write + Seek>(w: W, db: &Database, ctx: &Ctx, viewer: &[(String,
             }
             continue;
         }
-        let mut thumb = media.thumb(*id);
-        if thumb.is_none() {
-            // no thumbnail stored: the original serves as one (browsers sniff the format)
-            thumb = media.original(*id);
+        // No GPS position, camera or other hidden data on the public website. Thumbnails
+        // are JPEG made by the app; an original whose metadata cannot be removed for sure
+        // (HEIC, AVIF, a damaged file) is not published: the thumbnail stands for it.
+        let stored_thumb = media.thumb(*id).and_then(|t| crate::metadata::clean(&t, "image/jpeg"));
+        let mut thumb = stored_thumb.clone();
+        let mut orig = None;
+        if full || thumb.is_none() {
+            orig = media.original(*id).and_then(|o| crate::metadata::clean(&o, &m.mime));
         }
-        let orig = if full || thumb.is_none() { media.original(*id) } else { None };
-        // no GPS position, camera or other hidden data on the public website
-        let orig = orig.map(|o| crate::metadata::strip(&o, &m.mime));
-        let thumb = thumb.map(|t| crate::metadata::strip(&t, "image/jpeg"));
+        if thumb.is_none() {
+            // no thumbnail stored: the cleaned original serves as one (browsers sniff the format)
+            thumb = orig.clone();
+        }
+        if thumb.is_none() {
+            continue; // nothing that can be shown safely
+        }
         if let Some(t) = &thumb {
             z.start_file(format!("media/{id}_t.jpg"), stored).map_err(ze)?;
             z.write_all(t).map_err(ie)?;
@@ -417,6 +441,13 @@ mod tests {
         assert!(!pl.weather.contains_key("1990-02-03"));
         let pv = crate::query::media_view(&p, &Policy::public(&p.settings, c.today), m).unwrap();
         assert_eq!(pv.tags.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), vec!["Gran", "Ciocia Ala"]);
+        assert_eq!(pm.file_name, format!("{m}.jpg"));
+        // living people left out: a name typed on the photo goes too (it may be of someone living)
+        let mut s = db.settings.clone();
+        s.privacy.level = "hide_living".into();
+        ops::save_settings(&mut db, s);
+        let p = public_db(&db, &c);
+        assert!(p.media[&m].tags.iter().all(|t| t.person.is_some()));
 
         ops::set_place_coords(&mut db, &c, "Gdańsk", Some(54.0), Some(18.65), "manual");
         assert!(db.place_by_name("Gdańsk").unwrap().weather.is_empty());

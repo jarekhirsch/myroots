@@ -18,6 +18,18 @@
   let busy = $state(false);
 
   const cfg = $derived(app.info?.suggestions);
+  // the family website keeps the address hidden from robots ("b64r:" + Base64 of it reversed)
+  const mailTo = $derived(openEmail(cfg?.email || ''));
+
+  function openEmail(v: string): string {
+    if (!v.startsWith('b64r:')) return v;
+    try {
+      const bytes = Uint8Array.from(atob(v.slice(5)), (c) => c.charCodeAt(0));
+      return Array.from(new TextDecoder().decode(bytes)).reverse().join('');
+    } catch {
+      return '';
+    }
+  }
 
   function token() {
     const a = new Uint8Array(12);
@@ -42,10 +54,10 @@
           /* fall back to e-mail */
         }
       }
-      if (cfg?.email) {
+      if (mailTo) {
         const subject = t('[MyRoots] New correction suggestion: %s', personName || app.info?.site?.title || '');
         const body = `${message.trim()}\n\n${author ? t('From:') + ' ' + author + '\n' : ''}${email ? t('E-mail:') + ' ' + email + '\n' : ''}\n${t('Code for the MyRoots app (do not change):')}\n${code}\n`;
-        location.href = `mailto:${encodeURIComponent(cfg.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        location.href = `mailto:${encodeURIComponent(mailTo)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
       }
       sent = true;
     } catch {
@@ -67,9 +79,9 @@
 
 <Modal title={t('Suggest a correction')} {onclose}>
   {#if sent}
-    <p>{cfg?.endpoint && !cfg?.email ? t('Thank you! Your suggestion has been sent for moderation.') : t('Thank you! Your e-mail program should now open with the message ready to send.')}</p>
-    {#if code && cfg?.email}
-      <p class="small muted">{t('If the e-mail did not open, copy the code below and send it to %s.', cfg.email)}</p>
+    <p>{cfg?.endpoint && !mailTo ? t('Thank you! Your suggestion has been sent for moderation.') : t('Thank you! Your e-mail program should now open with the message ready to send.')}</p>
+    {#if code && mailTo}
+      <p class="small muted">{t('If the e-mail did not open, copy the code below and send it to %s.', mailTo)}</p>
       <textarea readonly rows="4" class="code">{code}</textarea>
       <button class="btn sm" onclick={copy}>{t('Copy')}</button>
     {/if}

@@ -62,7 +62,8 @@
   async function save() {
     if (pw1 || pw2) {
       if (pw1 !== pw2) return toast(t('The passwords are not the same.'), 'error');
-      if (pw1.length < 6) return toast(t('The password must have at least 6 characters.'), 'error');
+      // the encrypted part is public and can be attacked offline: a longer password is the real protection
+      if (pw1.length < 10) return toast(t('The password must have at least 10 characters.'), 'error');
     }
     if (needsPassword && !pw1) return toast(t('Set a password for the protected part.'), 'error');
     saving = true;
