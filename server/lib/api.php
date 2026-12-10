@@ -154,7 +154,7 @@ final class MR_Api
         $dir = MR_Store::dir('site');
         if ($path === 'data.js') {
             $dest = $dir . '/data.next.js';
-        } elseif (preg_match('#^media/((\d+(?:_t)?)\.[a-z0-9]{2,5})$#', $path, $m)) {
+        } elseif (preg_match('#^media/((\d+(?:_t)?)\.[a-z0-9]{2,5})$#', $path, $m) && MR_Site::media_name($m[1])) {
             if (!is_dir($dir . '/media')) @mkdir($dir . '/media', 0775, true);
             $dest = $dir . '/media/' . $m[1];
             if ($offset === 0) {
@@ -177,7 +177,7 @@ final class MR_Api
         $sigs = [];
         foreach ((array) ($b['sigs'] ?? []) as $id => $sig) $sigs[(int) $id] = substr(mr_text((string) $sig, 80), 0, 80);
         $err = MR_Site::finish($sigs);
-        if ($err !== '') mr_error('myroots_publish', $err, 500);
+        if ($err !== '') mr_error('myroots_publish', $err, $err === 'invalid data.js' ? 400 : 500);
         MR_Opt::delete('tmp_publish' . MR_Trees::suffix());
         mr_json(self::site_state());
     }
@@ -192,7 +192,12 @@ final class MR_Api
         MR_Auth::note_attempt('suggest');
         $box = (array) MR_Trees::get_opt('inbox', []);
         if (count($box) >= 300) mr_error('myroots_suggest', 'the inbox is full', 429);
-        $box[mr_random(10)] = $code;
+        // one address may hold only a part of the inbox (it cannot fill it alone); the id starts with its mark
+        $mark = substr(hash('sha256', MR_Opt::get('secret', '') . mr_ip()), 0, 6) . '-';
+        $mine = 0;
+        foreach (array_keys($box) as $k) if (str_starts_with((string) $k, $mark)) $mine++;
+        if ($mine >= 20) mr_error('myroots_suggest', 'too many suggestions, try later', 429);
+        $box[$mark . mr_random(10)] = $code;
         MR_Trees::update_opt('inbox', $box);
 
         $to = (string) MR_Opt::get('notify_email', '');
@@ -202,8 +207,8 @@ final class MR_Api
             $msg = mb_substr(strip_tags((string) ($b['message'] ?? '')), 0, 4000);
             $subject = '=?UTF-8?B?' . base64_encode(sprintf(mr_t('[MyRoots] New correction suggestion: %s'), $name)) . '?=';
             $body = $msg . "\n\n" . ($who !== '' ? mr_t('From:') . ' ' . $who . "\n" : '') . "\n" . mr_abs('admin?tree=' . MR_Trees::current() . '#/suggestions') . "\n";
-            $host = preg_replace('/[^A-Za-z0-9.\-]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
-            @mail($to, $subject, $body, "Content-Type: text/plain; charset=UTF-8\r\nFrom: MyRoots <no-reply@" . preg_replace('/:\d+$/', '', $host) . ">\r\n");
+            $host = preg_replace('/[^A-Za-z0-9.\-]/', '', (string) parse_url(mr_origin(), PHP_URL_HOST));
+            @mail($to, $subject, $body, "Content-Type: text/plain; charset=UTF-8\r\nFrom: MyRoots <no-reply@" . ($host !== '' ? $host : 'localhost') . ">\r\n");
         }
         mr_json(['ok' => true]);
     }

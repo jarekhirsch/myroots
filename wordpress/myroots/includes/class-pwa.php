@@ -99,6 +99,8 @@ class MyRoots_Pwa {
 			'start'  => MyRoots_Site::url(),
 			'app'    => wp_make_link_relative( MYROOTS_URL . 'app/' ),
 			'media'  => wp_make_link_relative( MyRoots_Site::base() . 'media/' ),
+			// a website for logged-in people only: nothing kept (shared computers)
+			'private' => (string) get_option( 'myroots3_visibility', 'public' ) !== 'public',
 		];
 		while ( ob_get_level() ) ob_end_clean();
 		header( 'Content-Type: application/javascript; charset=UTF-8' );

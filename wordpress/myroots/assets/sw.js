@@ -2,21 +2,23 @@
    C (cache name, start page, app and media paths) is printed above by the plugin. */
 self.addEventListener('install', (e) => {
 	self.skipWaiting();
-	e.waitUntil(caches.open(C.cache).then((c) => c.add(C.start)).catch(() => {}));
+	if (!C.private) e.waitUntil(caches.open(C.cache).then((c) => c.add(C.start)).catch(() => {}));
 });
 
 self.addEventListener('activate', (e) => {
 	e.waitUntil(
 		caches
 			.keys()
-			.then((keys) => Promise.all(keys.filter((k) => k.startsWith(C.prefix) && k !== C.cache).map((k) => caches.delete(k))))
+			.then((keys) => Promise.all(keys.filter((k) => k.startsWith(C.prefix) && (k !== C.cache || C.private)).map((k) => caches.delete(k))))
 			.then(() => self.clients.claim())
 	);
 });
 
+// a website for logged-in people only (C.private): nothing is kept, so
+// nothing stays readable on a shared computer after logging out
 function fromNetwork(req) {
 	return fetch(req).then((r) => {
-		if (r.ok && r.type === 'basic') {
+		if (r.ok && r.type === 'basic' && !C.private) {
 			const copy = r.clone();
 			caches.open(C.cache).then((c) => c.put(req, copy));
 		}
@@ -34,7 +36,7 @@ self.addEventListener('fetch', (e) => {
 	if ((C.skip || []).some((p) => full.startsWith(p))) return;
 	// files of the app (names with a hash) and photos: from the cache first
 	if (url.pathname.startsWith(C.app) || full.startsWith(C.media)) {
-		e.respondWith(caches.match(req).then((hit) => hit || fromNetwork(req)));
+		e.respondWith(C.private ? fromNetwork(req) : caches.match(req).then((hit) => hit || fromNetwork(req)));
 		return;
 	}
 	// the page and its data: the newest version, the saved one offline

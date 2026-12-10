@@ -31,6 +31,10 @@ table{width:100%;border-collapse:collapse;font-size:.94rem}td,th{padding:8px 6px
 .table{overflow-x:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 18px}.brand{display:flex;gap:10px;align-items:center;font-weight:700;color:var(--ink);text-decoration:none}
 a{color:var(--accent)}code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:.88em;word-break:break-all}
 CSS;
+        // login, settings and accounts are never shown inside a frame of another page (clickjacking)
+        header('X-Frame-Options: DENY');
+        header("Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
+        header('Referrer-Policy: same-origin');
         echo "<!doctype html>\n<html lang=\"" . mr_h(mr_lang()) . "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><meta name=\"theme-color\" content=\"#1d5a44\">";
         echo '<title>' . mr_h($title) . ' · MyRoots</title><link rel="icon" type="image/svg+xml" href="' . mr_h(mr_url('app/icon.svg')) . '"><style>' . $css . '</style></head><body><main>' . $body . '</main></body></html>';
     }
@@ -88,6 +92,7 @@ CSS;
                     MR_Opt::set('notify_email', trim((string) ($_POST['email'] ?? '')));
                     MR_Opt::set('visibility', in_array($_POST['visibility'] ?? '', ['public', 'users', 'off'], true) ? $_POST['visibility'] : 'users');
                     MR_Auth::login((string) $_POST['login'], (string) $_POST['pass'], true);
+                    mr_remember_origin();
                     mr_redirect(mr_url('admin'));
                 }
             }

@@ -297,13 +297,18 @@ export class WpBackend implements Backend {
     return id;
   }
 
+  /** WordPress needs the nonce in the address of a photo (an <img> sends no header); MyRoots Server does not. */
+  private nonceQuery(): Record<string, string> {
+    return this.cfg.host === 'server' ? {} : { _wpnonce: this.cfg.nonce };
+  }
+
   mediaUrl(id: number, thumb = true): string {
     if (!id) return '';
-    return this.url(`media/${id}`, { t: thumb ? 1 : 0, g: this.cfg.gen, _wpnonce: this.cfg.nonce });
+    return this.url(`media/${id}`, { t: thumb ? 1 : 0, g: this.cfg.gen, ...this.nonceQuery() });
   }
 
   async mediaBytes(id: number, thumb = false): Promise<Uint8Array | null> {
-    const r = await fetch(this.url(`media/${id}`, { t: thumb ? 1 : 0, strict: 1, g: this.cfg.gen, _wpnonce: this.cfg.nonce }), { credentials: 'same-origin' });
+    const r = await fetch(this.url(`media/${id}`, { t: thumb ? 1 : 0, strict: 1, g: this.cfg.gen }), { credentials: 'same-origin', headers: { 'X-WP-Nonce': this.cfg.nonce } });
     if (!r.ok) return null;
     const b = new Uint8Array(await r.arrayBuffer());
     return b.length ? b : null;

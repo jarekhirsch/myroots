@@ -73,6 +73,21 @@ class MyRoots_Store {
 
 	public static function maybe_upgrade(): void {
 		if ( (int) get_option( 'myroots3_db' ) !== self::DB_VERSION ) self::install();
+		if ( get_option( 'myroots3_files_version' ) !== MYROOTS_VERSION ) {
+			self::clean_site_files();
+			update_option( 'myroots3_files_version', MYROOTS_VERSION, false );
+		}
+	}
+
+	/** Removes files a family website may not hold (scripts sent to older versions). */
+	private static function clean_site_files(): void {
+		foreach ( array_keys( MyRoots_Trees::all() ) as $tree ) {
+			foreach ( (array) glob( self::dir( 'site', (string) $tree, false ) . '/media/*' ) as $f ) {
+				if ( ! is_string( $f ) || ! is_file( $f ) || substr( $f, -5 ) === '.part' ) continue;
+				$ok = preg_match( '#^\d+(?:_t)?\.([a-z0-9]{2,5})$#', basename( $f ), $m ) && isset( MyRoots_Site::MEDIA_TYPES[ $m[1] ] );
+				if ( ! $ok ) wp_delete_file( $f );
+			}
+		}
 	}
 
 	/**

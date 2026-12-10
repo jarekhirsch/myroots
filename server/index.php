@@ -37,6 +37,12 @@ if ($path === 'setup' || !is_file(MR_Db::file()) || !MR_Db::installed() || MR_Au
     MR_Pages::setup();
 }
 
+// once after an update of the server files
+if (MR_Opt::get('files_version', '') !== MR_VERSION) {
+    MR_Site::upgrade_files();
+    MR_Opt::set('files_version', MR_VERSION);
+}
+
 try {
     switch (true) {
         case $path === 'login':
@@ -59,7 +65,8 @@ try {
     }
 } catch (Throwable $e) {
     error_log('MyRoots: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
-    if (str_starts_with($path, 'api/')) mr_error('server_error', 'server error: ' . $e->getMessage(), 500);
+    // the details only in the PHP error log (paths and SQL are not for visitors)
+    if (str_starts_with($path, 'api/')) mr_error('server_error', 'server error, see the PHP error log', 500);
     http_response_code(500);
     echo 'MyRoots: server error. See the PHP error log.';
 }

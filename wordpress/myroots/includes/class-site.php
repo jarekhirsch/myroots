@@ -13,6 +13,13 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class MyRoots_Site {
 
+	/**
+	 * The only kinds of files a family website may hold in media/ (what the
+	 * app exports; .bin = encrypted photo). Anything else, above all .php, is
+	 * refused, also on nginx where .htaccess does not work.
+	 */
+	const MEDIA_TYPES = [ 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif', 'avif' => 'image/avif', 'heic' => 'image/heic', 'svg' => 'image/svg+xml', 'pdf' => 'application/pdf', 'mp3' => 'audio/mpeg', 'm4a' => 'audio/mp4', 'ogg' => 'audio/ogg', 'oga' => 'audio/ogg', 'opus' => 'audio/ogg', 'wav' => 'audio/wav', 'webm' => 'audio/webm', 'mp4' => 'video/mp4', 'aac' => 'audio/aac', 'flac' => 'audio/flac', 'bin' => 'application/octet-stream' ];
+
 	const QV = 'myroots_site';
 
 	const LEGACY = [
@@ -126,6 +133,22 @@ class MyRoots_Site {
 	/* ------------------------------------------------------------------ */
 
 	/** Switches to the uploaded version and removes photos no longer public. */
+	/**
+	 * data.js of the website is `window.MYROOTS_SITE=` + one JSON value + `;`.
+	 * Anything else (code added by a changed editor) is refused: the file is
+	 * loaded as a script on the same address as wp-admin.
+	 */
+	public static function valid_data_js( string $js ): bool {
+		$js  = trim( $js );
+		$pre = 'window.MYROOTS_SITE=';
+		if ( strncmp( $js, $pre, strlen( $pre ) ) !== 0 || substr( $js, -1 ) !== ';' ) return false;
+		$json = substr( $js, strlen( $pre ), -1 );
+		if ( '' === $json || ( '{' !== $json[0] && 'null' !== $json ) ) return false;
+		if ( function_exists( 'json_validate' ) ) return json_validate( $json, 1024 );
+		json_decode( $json, false, 1024 );
+		return json_last_error() === JSON_ERROR_NONE;
+	}
+
 	public static function finish( array $sigs ) {
 		$dir  = MyRoots_Store::dir( 'site' );
 		$next = $dir . '/data.next.js';
@@ -133,10 +156,17 @@ class MyRoots_Site {
 		// people on the website (shown in the editor)
 		$persons = 0;
 		$js      = (string) file_get_contents( $next ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		// only data, never a script: the file runs on the same address as wp-admin
+		if ( ! self::valid_data_js( $js ) ) {
+			wp_delete_file( $next );
+			return new WP_Error( 'myroots_publish', 'invalid data.js', [ 'status' => 400 ] );
+		}
 		$persons = substr_count( $js, '{"kind":"person"' );
 		// the whole website protected with a password: the number is in the header
 		if ( preg_match( '#"lock":\{"v":1,"mode":"all".*?"people":(\d+)#s', $js, $lm ) ) $persons = (int) $lm[1];
 		if ( ! rename( $next, $dir . '/data.js' ) ) return new WP_Error( 'myroots_publish', 'cannot write', [ 'status' => 500 ] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
+		unset( $js );
+		self::make_gz( $dir . '/data.js' );
 		foreach ( (array) glob( $dir . '/media/*' ) as $f ) {
 			if ( ! is_string( $f ) ) continue;
 			$id = (int) basename( $f );
@@ -183,10 +213,9 @@ class MyRoots_Site {
 			else echo 'window.MYROOTS_SITE=null;';
 			exit;
 		}
-		if ( preg_match( '#^media/(\d+(?:_t)?)\.([a-z0-9]{2,5})$#', $path, $m ) ) {
+		if ( preg_match( '#^media/(\d+(?:_t)?)\.([a-z0-9]{2,5})$#', $path, $m ) && isset( self::MEDIA_TYPES[ $m[2] ] ) ) {
 			$file = $dir . '/media/' . $m[1] . '.' . $m[2];
-			$mime = wp_check_filetype( 'x.' . $m[2] );
-			$type = $mime['type'] ?: 'application/octet-stream';
+			$type = self::MEDIA_TYPES[ $m[2] ];
 			if ( strpos( $type, 'svg' ) !== false ) $type = 'application/octet-stream';
 			header( "Content-Security-Policy: default-src 'none'; sandbox" );
 			MyRoots_Store::send_file( $file, $type, $private );
@@ -326,26 +355,31 @@ class MyRoots_Site {
 	 * Sends a big text file (data.js, tens of MB for big trees) compressed when
 	 * the browser accepts it: a .gz copy is made once, in pieces, next to it.
 	 */
+	/** The .gz copy of a text file, made in pieces (also right after publishing, so no visitor waits). */
+	private static function make_gz( string $path ): void {
+		if ( ! function_exists( 'gzopen' ) || ! file_exists( $path ) ) return;
+		$gz  = $path . '.gz';
+		$tmp = $gz . '.' . wp_generate_password( 6, false );
+		// phpcs:disable WordPress.WP.AlternativeFunctions -- streamed copy of a big file, not loaded into memory.
+		$in  = fopen( $path, 'rb' );
+		$out = $in ? gzopen( $tmp, 'wb6' ) : false;
+		if ( $in && $out ) {
+			while ( ! feof( $in ) ) gzwrite( $out, (string) fread( $in, 1 << 20 ) );
+			gzclose( $out );
+			rename( $tmp, $gz );
+		}
+		if ( $in ) fclose( $in );
+		// phpcs:enable
+		if ( file_exists( $tmp ) ) wp_delete_file( $tmp );
+	}
+
 	private static function send_text_gz( string $path ): void {
 		header( 'Vary: Accept-Encoding' );
 		$accept = isset( $_SERVER['HTTP_ACCEPT_ENCODING'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_ACCEPT_ENCODING'] ) ) : '';
 		$gzip   = stripos( $accept, 'gzip' ) !== false && function_exists( 'gzopen' ) && ! ini_get( 'zlib.output_compression' );
 		if ( $gzip ) {
 			$gz = $path . '.gz';
-			if ( ! file_exists( $gz ) || filemtime( $gz ) <= filemtime( $path ) ) {
-				$tmp = $gz . '.' . wp_generate_password( 6, false );
-				// phpcs:disable WordPress.WP.AlternativeFunctions -- streamed copy of a big file, not loaded into memory.
-				$in  = fopen( $path, 'rb' );
-				$out = $in ? gzopen( $tmp, 'wb6' ) : false;
-				if ( $in && $out ) {
-					while ( ! feof( $in ) ) gzwrite( $out, (string) fread( $in, 1 << 20 ) );
-					gzclose( $out );
-					fclose( $in );
-					rename( $tmp, $gz );
-				}
-				// phpcs:enable
-				if ( file_exists( $tmp ) ) wp_delete_file( $tmp );
-			}
+			if ( ! file_exists( $gz ) || filemtime( $gz ) < filemtime( $path ) ) self::make_gz( $path );
 			if ( file_exists( $gz ) ) {
 				header( 'Content-Encoding: gzip' );
 				header( 'Content-Length: ' . filesize( $gz ) );

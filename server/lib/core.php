@@ -54,11 +54,35 @@ function mr_url(string $path = ''): string
 }
 
 /** Full address with the host (e-mails). */
+/** "https://example.com" of this request (the Host header comes from the visitor). */
+function mr_request_origin(): string
+{
+    $host = preg_replace('/[^A-Za-z0-9.:\-\[\]]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    return (mr_is_https() ? 'https://' : 'http://') . $host;
+}
+
+/**
+ * "https://example.com" of the installation, for links in e-mails: MR_URL in
+ * config.php, else the address an administrator last used (saved by
+ * mr_remember_origin), never the Host header of a visitor.
+ */
+function mr_origin(): string
+{
+    if (defined('MR_URL')) return rtrim((string) constant('MR_URL'), '/');
+    $o = (string) MR_Opt::get('origin', '');
+    return $o !== '' ? $o : mr_request_origin();
+}
+
+/** Saves the address of the installation, from a request of a logged-in administrator. */
+function mr_remember_origin(): void
+{
+    $o = mr_request_origin();
+    if (MR_Opt::get('origin', '') !== $o) MR_Opt::set('origin', $o);
+}
+
 function mr_abs(string $path = ''): string
 {
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-    $host = preg_replace('/[^A-Za-z0-9.:\-\[\]]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
-    return ($https ? 'https://' : 'http://') . $host . mr_url($path);
+    return mr_origin() . mr_url($path);
 }
 
 function mr_is_https(): bool

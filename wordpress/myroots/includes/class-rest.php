@@ -215,7 +215,7 @@ class MyRoots_Rest {
 		$path = (string) $r->get_param( 'path' );
 		if ( $path === 'data.js' ) {
 			$dest = MyRoots_Store::dir( 'site' ) . '/data.next.js';
-		} elseif ( preg_match( '#^media/((\d+(?:_t)?)\.[a-z0-9]{2,5})$#', $path, $m ) ) {
+		} elseif ( preg_match( '#^media/((\d+(?:_t)?)\.([a-z0-9]{2,5}))$#', $path, $m ) && isset( MyRoots_Site::MEDIA_TYPES[ $m[3] ] ) ) {
 			$dir = MyRoots_Store::dir( 'site' ) . '/media';
 			if ( ! is_dir( $dir ) ) wp_mkdir_p( $dir );
 			$dest = $dir . '/' . $m[1];
@@ -261,7 +261,14 @@ class MyRoots_Rest {
 		set_transient( $key, $n + 1, HOUR_IN_SECONDS );
 		$box = (array) MyRoots_Trees::get_opt( 'myroots3_inbox', [] );
 		if ( count( $box ) >= 300 ) return new WP_Error( 'myroots_suggest', 'the inbox is full', [ 'status' => 429 ] );
-		$id         = wp_generate_password( 10, false, false );
+		// one address may hold only a part of the inbox (it cannot fill it alone); the id starts with its mark
+		$mark = substr( wp_hash( 'myroots-suggest|' . $ip ), 0, 6 ) . '-';
+		$mine = 0;
+		foreach ( array_keys( $box ) as $k ) {
+			if ( strpos( (string) $k, $mark ) === 0 ) $mine++;
+		}
+		if ( $mine >= 20 ) return new WP_Error( 'myroots_suggest', 'too many suggestions, try later', [ 'status' => 429 ] );
+		$id         = $mark . wp_generate_password( 10, false, false );
 		$box[ $id ] = $code;
 		MyRoots_Trees::update_opt( 'myroots3_inbox', $box );
 

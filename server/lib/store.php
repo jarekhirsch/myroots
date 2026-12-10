@@ -14,7 +14,7 @@ final class MR_Trees
 {
     const DEF = 'default';
     /** Path names used by the server itself: never a tree address. */
-    const RESERVED = ['admin', 'api', 'app', 'assets', 'data', 'login', 'logout', 'setup', 'embed', 'media', 'index', 'manifest', 'sw', 'editor', 'settings', 'index-php'];
+    const RESERVED = ['admin', 'api', 'app', 'assets', 'data', 'lib', 'config', 'config-php', 'router', 'router-php', 'sessions', 'login', 'logout', 'setup', 'embed', 'media', 'index', 'manifest', 'sw', 'editor', 'settings', 'index-php'];
 
     private static ?string $current = null;
 
@@ -356,24 +356,30 @@ final class MR_Store
      * trees) compressed when the browser accepts it: a .gz copy is made once,
      * in pieces, next to the file and sent while the file does not change.
      */
+    /** The .gz copy of a text file, made in pieces (also right after publishing, so no visitor waits for it). */
+    public static function make_gz(string $path): void
+    {
+        if (!function_exists('gzopen') || !is_file($path)) return;
+        $gz = $path . '.gz';
+        $tmp = $gz . '.' . mr_random(6);
+        $in = fopen($path, 'rb');
+        $out = $in ? gzopen($tmp, 'wb6') : false;
+        if ($in && $out) {
+            while (!feof($in)) gzwrite($out, (string) fread($in, 1 << 20));
+            gzclose($out);
+            @rename($tmp, $gz);
+        }
+        if ($in) fclose($in);
+        if (is_file($tmp)) @unlink($tmp);
+    }
+
     public static function send_text_gz(string $path): void
     {
         header('Vary: Accept-Encoding');
         $gzip = stripos((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip') !== false && function_exists('gzopen') && !ini_get('zlib.output_compression');
         if ($gzip) {
             $gz = $path . '.gz';
-            if (!is_file($gz) || filemtime($gz) <= filemtime($path)) {
-                $tmp = $gz . '.' . mr_random(6);
-                $in = fopen($path, 'rb');
-                $out = $in ? gzopen($tmp, 'wb6') : false;
-                if ($in && $out) {
-                    while (!feof($in)) gzwrite($out, (string) fread($in, 1 << 20));
-                    gzclose($out);
-                    fclose($in);
-                    @rename($tmp, $gz);
-                }
-                if (is_file($tmp)) @unlink($tmp);
-            }
+            if (!is_file($gz) || filemtime($gz) < filemtime($path)) self::make_gz($path);
             if (is_file($gz)) {
                 header('Content-Encoding: gzip');
                 header('Content-Length: ' . filesize($gz));

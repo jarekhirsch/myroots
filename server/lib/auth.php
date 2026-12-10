@@ -86,24 +86,31 @@ final class MR_Auth
 
     public static function check_csrf(): bool
     {
-        $t = (string) ($_SERVER['HTTP_X_WP_NONCE'] ?? ($_GET['_wpnonce'] ?? ($_POST['_token'] ?? '')));
+        // header or form field only: a token in the address ends up in logs and in the Referer header
+        $t = (string) ($_SERVER['HTTP_X_WP_NONCE'] ?? ($_POST['_token'] ?? ''));
         return $t !== '' && hash_equals(self::csrf(), $t);
     }
 
     /* ---------------- logging in ---------------- */
 
-    private static function too_many(string $kind, int $max, int $window): bool
+    private static function too_many(string $kind, int $max, int $window, ?string $who = null): bool
     {
         $db = MR_Db::pdo();
         $db->prepare('DELETE FROM attempts WHERE t < ?')->execute([time() - 86400]);
         $st = $db->prepare('SELECT COUNT(*) FROM attempts WHERE ip = ? AND kind = ? AND t > ?');
-        $st->execute([mr_ip(), $kind, time() - $window]);
+        $st->execute([$who ?? mr_ip(), $kind, time() - $window]);
         return (int) $st->fetchColumn() >= $max;
     }
 
-    public static function note_attempt(string $kind): void
+    public static function note_attempt(string $kind, ?string $who = null): void
     {
-        MR_Db::pdo()->prepare('INSERT INTO attempts (ip, kind, t) VALUES (?, ?, ?)')->execute([mr_ip(), $kind, time()]);
+        MR_Db::pdo()->prepare('INSERT INTO attempts (ip, kind, t) VALUES (?, ?, ?)')->execute([$who ?? mr_ip(), $kind, time()]);
+    }
+
+    /** The key of a login in the attempts table (attempts from many addresses against one account). */
+    private static function login_key(string $login): string
+    {
+        return 'login:' . substr(hash('sha256', mb_strtolower(trim($login))), 0, 24);
     }
 
     public static function limited(string $kind, int $max, int $window): bool
@@ -114,12 +121,16 @@ final class MR_Auth
     /** @return string '' on success, else an error message */
     public static function login(string $login, string $pass, bool $remember): string
     {
-        if (self::too_many('login', 8, 900)) return mr_t('Too many attempts. Try again in a quarter of an hour.');
+        $key = self::login_key($login);
+        if (self::too_many('login', 8, 900) || self::too_many('login', 20, 900, $key)) return mr_t('Too many attempts. Try again in a quarter of an hour.');
         $st = MR_Db::pdo()->prepare('SELECT * FROM users WHERE login = ?');
         $st->execute([trim($login)]);
         $u = $st->fetch();
-        if (!$u || !password_verify($pass, $u['pass'])) {
+        // the same work for a login that does not exist: the time does not tell which logins do
+        $ok = password_verify($pass, $u ? (string) $u['pass'] : '$2y$10$VD1ngIyCBKwJWAe80/S1oOOrLyqPySy/kM6o5h5XeQ1wEmbYWsT3S');
+        if (!$u || !$ok) {
             self::note_attempt('login');
+            self::note_attempt('login', $key);
             usleep(400000);
             return mr_t('Wrong login or password.');
         }
@@ -143,7 +154,9 @@ final class MR_Auth
     {
         self::start();
         $_SESSION = [];
-        setcookie(session_name(), '', ['expires' => time() - 3600, 'path' => mr_base()]);
+        setcookie(session_name(), '', ['expires' => time() - 3600, 'path' => mr_base(), 'secure' => mr_is_https(), 'httponly' => true, 'samesite' => 'Lax']);
+        // photos and pages of a private website kept by the browser go too (shared computers)
+        header('Clear-Site-Data: "cache"');
         session_destroy();
         self::$user = [];
     }
