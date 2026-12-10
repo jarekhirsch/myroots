@@ -172,7 +172,7 @@ pub fn compute(db: &Database, pol: &Policy, a: Id, b: Id) -> Option<Kinship> {
         if n == b || steps > 200_000 {
             break;
         }
-        let p = &db.persons[&n];
+        let Some(p) = db.persons.get(&n) else { continue };
         let mut edges: Vec<(Id, &'static str)> = vec![];
         for par in [p.father, p.mother].into_iter().flatten() {
             if db.persons.contains_key(&par) {
@@ -186,7 +186,8 @@ pub fn compute(db: &Database, pol: &Policy, a: Id, b: Id) -> Option<Kinship> {
             edges.push((s, "spouse"));
         }
         for (next, t) in edges {
-            if prev.contains_key(&next) {
+            // links to people that do not exist (damaged backup) lead nowhere
+            if prev.contains_key(&next) || !db.persons.contains_key(&next) {
                 continue;
             }
             prev.insert(next, Some((n, t)));
@@ -238,5 +239,27 @@ mod tests {
         let k = compute(&db, &pol, w, gm).unwrap();
         assert_eq!(k.kind, "affinity");
         assert_eq!(k.signature, "spouse,parent");
+    }
+
+    #[test]
+    fn damaged_backup_with_missing_people_does_not_panic() {
+        use crate::db::{Kind, Record};
+        use serde_json::json;
+        let c = Ctx::new(0, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+        let recs = vec![
+            Record { kind: Kind::Person, id: 1, data: Some(json!({"id": 1, "first_name": "A", "mother": 999, "father": 998, "associations": [{"person": 997, "role": "x", "event": ""}], "photo": 555})) },
+            Record { kind: Kind::Person, id: 2, data: Some(json!({"id": 2, "first_name": "B"})) },
+            Record { kind: Kind::Union, id: 3, data: Some(json!({"id": 3, "a": 996, "b": 2})) },
+            Record { kind: Kind::Union, id: 4, data: Some(json!({"id": 4, "a": 1, "b": 995})) },
+            Record { kind: Kind::Pet, id: 5, data: Some(json!({"id": 5, "name": "P", "owner": 994})) },
+        ];
+        let db = Database::from_records(recs).unwrap();
+        assert_eq!((db.persons[&1].mother, db.persons[&1].father, db.persons[&1].photo), (None, None, None));
+        assert!(db.persons[&1].associations.is_empty());
+        assert!(!db.unions.contains_key(&3));
+        assert_eq!(db.unions[&4].b, None);
+        assert_eq!(db.pets[&5].owner, None);
+        let pol = Policy::owner(0, c.today);
+        let _ = compute(&db, &pol, 1, 2);
     }
 }

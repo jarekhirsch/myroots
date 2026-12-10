@@ -377,6 +377,9 @@ export class WpBackend implements Backend {
     this.schedule();
     await this.flush();
     if (this.pending.records.length) throw new WpError('wp_save', t('Some data could not be saved in WordPress.'));
+    // everything arrived: the tree from before the restore, kept aside until now, can go
+    // (an unfinished restore is undone by the server after two hours)
+    await this.api('POST', 'reset/done').catch(() => {});
   }
 
   /* ------------------------------------------------------------------ */

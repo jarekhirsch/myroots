@@ -32,12 +32,17 @@ final class MR_Api
         $tid = '([a-z0-9]+)';
         switch (true) {
             case $route === 'records' && $m === 'GET':
+                MR_Store::restore_check();
                 MR_Store::stream_all();
             case $route === 'records' && $m === 'POST':
+                MR_Store::restore_alive();
                 $b = mr_body_json();
                 mr_json(['saved' => MR_Store::apply((array) ($b['records'] ?? []), array_map('intval', (array) ($b['deleted_media'] ?? [])))]);
             case $route === 'reset' && $m === 'POST':
                 mr_json(['gen' => MR_Store::reset()]);
+            case $route === 'reset/done' && $m === 'POST':
+                MR_Store::restore_done();
+                mr_json(['ok' => true]);
             case (bool) preg_match('#^media/(\d+)$#', $route, $mm):
                 $m === 'POST' ? self::media_post((int) $mm[1]) : self::media_get((int) $mm[1]);
             case $route === 'trees' && $m === 'GET':
@@ -115,6 +120,7 @@ final class MR_Api
 
     private static function media_post(int $id): void
     {
+        MR_Store::restore_alive();
         $thumb = (int) ($_GET['thumb'] ?? 0) === 1;
         $err = MR_Store::write_chunk(MR_Store::media_path($id, $thumb), (string) file_get_contents('php://input'), (int) ($_GET['offset'] ?? 0), (int) ($_GET['final'] ?? 0) === 1);
         if ($err !== '') mr_error('myroots_upload', $err, $err === 'upload pieces out of order' ? 409 : 500);

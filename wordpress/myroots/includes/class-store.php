@@ -59,6 +59,8 @@ class MyRoots_Store {
 		$table = self::table( $tree );
 		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- own table of a deleted tree.
 		foreach ( [ 'files', 'site' ] as $what ) self::rmdir( self::dir( $what, $tree, false ) );
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table . '_prev' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- own table of a deleted tree.
+		self::rmdir( self::dir( 'files', $tree, false ) . '-prev' );
 	}
 
 	private static function rmdir( string $dir ): void {
@@ -228,19 +230,77 @@ class MyRoots_Store {
 		return $n;
 	}
 
-	/** Removes everything (restoring a .myroots backup replaces the tree). */
+	/**
+	 * Before a backup is restored the tree is not deleted but put aside (records
+	 * in "<table>_prev", photos in "files-…-prev"). restore_done() removes it once
+	 * the whole backup has arrived; a restore left unfinished (closed tab, lost
+	 * connection) for two hours is undone by restore_check().
+	 */
 	public static function reset(): int {
 		global $wpdb;
 		$table = self::table();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- own table of the tree, emptied before a backup is restored.
-		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) );
-		foreach ( (array) glob( self::dir( 'files' ) . '/*.bin' ) as $f ) {
-			if ( is_string( $f ) ) wp_delete_file( $f );
+		$prev  = $table . '_prev';
+		$files = self::dir( 'files' );
+		// a restore that never finished: what was set aside then is the real tree, keep it
+		$unfinished = (int) MyRoots_Trees::get_opt( 'myroots3_restore', 0 ) > 0;
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- own tables of the tree, set aside before a backup is restored.
+		if ( ! $unfinished ) {
+			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $prev ) );
+			$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i LIKE %i', $prev, $table ) );
+			$wpdb->query( $wpdb->prepare( 'INSERT INTO %i SELECT * FROM %i', $prev, $table ) );
 		}
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) );
+		// phpcs:enable
+		if ( $unfinished ) {
+			self::rmdir( $files );
+		} else {
+			self::rmdir( $files . '-prev' );
+			if ( is_dir( $files ) ) rename( $files, $files . '-prev' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
+		}
+		self::dir( 'files' );
+		MyRoots_Trees::update_opt( 'myroots3_restore', time() );
 		$gen = (int) MyRoots_Trees::get_opt( 'myroots3_gen', 1 ) + 1;
 		MyRoots_Trees::update_opt( 'myroots3_gen', $gen );
 		MyRoots_Trees::update_opt( 'myroots3_changed', time() );
 		return $gen;
+	}
+
+	/** The whole backup arrived: what was set aside before the restore goes. */
+	public static function restore_done(): void {
+		global $wpdb;
+		if ( (int) MyRoots_Trees::get_opt( 'myroots3_restore', 0 ) === 0 ) return;
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', self::table() . '_prev' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- own table of the tree.
+		self::rmdir( self::dir( 'files' ) . '-prev' );
+		MyRoots_Trees::update_opt( 'myroots3_restore', 0 );
+	}
+
+	/** While a backup arrives: still going (photos and records keep coming). */
+	public static function restore_alive(): void {
+		$r = (int) MyRoots_Trees::get_opt( 'myroots3_restore', 0 );
+		if ( $r > 0 && $r < time() - 60 ) MyRoots_Trees::update_opt( 'myroots3_restore', time() );
+	}
+
+	/** A restore left unfinished for two hours is undone: the tree from before comes back. */
+	public static function restore_check(): void {
+		global $wpdb;
+		$r = (int) MyRoots_Trees::get_opt( 'myroots3_restore', 0 );
+		if ( 0 === $r || $r > time() - 7200 ) return;
+		$table = self::table();
+		$prev  = $table . '_prev';
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- own tables of the tree.
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $prev ) ) === $prev ) {
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) );
+			$wpdb->query( $wpdb->prepare( 'INSERT INTO %i SELECT * FROM %i', $table, $prev ) );
+			$wpdb->query( $wpdb->prepare( 'DROP TABLE %i', $prev ) );
+			$files = self::dir( 'files', null, false );
+			if ( is_dir( $files . '-prev' ) ) {
+				self::rmdir( $files );
+				rename( $files . '-prev', $files ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
+			}
+			MyRoots_Trees::update_opt( 'myroots3_gen', (int) MyRoots_Trees::get_opt( 'myroots3_gen', 1 ) + 1 );
+		}
+		// phpcs:enable
+		MyRoots_Trees::update_opt( 'myroots3_restore', 0 );
 	}
 
 	/* ------------------------------------------------------------------ */

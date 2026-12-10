@@ -195,6 +195,9 @@ impl Database {
             s.url = crate::model::safe_url(&s.url);
             s.media_url = crate::model::safe_url(&s.media_url);
         }
+        // Links to records that are not there (a damaged or hand-edited backup)
+        // would make later lookups fail: they are dropped here, once.
+        db.repair_links();
         // Make sure the id counter is above every stored id.
         let max = [
             db.persons.keys().last(),
@@ -215,6 +218,36 @@ impl Database {
             db.meta.next_id = max + 1;
         }
         Ok(db)
+    }
+
+    /// Drops links to people and photos that do not exist (parents, partners,
+    /// associations, profile photo). A family with no existing first partner goes.
+    fn repair_links(&mut self) {
+        let ids: std::collections::HashSet<Id> = self.persons.keys().copied().collect();
+        let media: std::collections::HashSet<Id> = self.media.keys().copied().collect();
+        for p in self.persons.values_mut() {
+            if p.mother.is_some_and(|m| !ids.contains(&m) || m == p.id) {
+                p.mother = None;
+            }
+            if p.father.is_some_and(|f| !ids.contains(&f) || f == p.id) {
+                p.father = None;
+            }
+            if p.photo.is_some_and(|m| !media.contains(&m)) {
+                p.photo = None;
+            }
+            p.associations.retain(|a| ids.contains(&a.person));
+        }
+        for p in self.pets.values_mut() {
+            if p.owner.is_some_and(|o| !ids.contains(&o)) {
+                p.owner = None;
+            }
+        }
+        self.unions.retain(|_, u| ids.contains(&u.a));
+        for u in self.unions.values_mut() {
+            if u.b.is_some_and(|b| !ids.contains(&b)) {
+                u.b = None;
+            }
+        }
     }
 
     /// All records (full dump), e.g. for an archive.

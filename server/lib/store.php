@@ -195,7 +195,9 @@ final class MR_Store
     {
         $t = self::table($tree);
         MR_Db::pdo()->exec("DROP TABLE IF EXISTS \"$t\"");
+        MR_Db::pdo()->exec("DROP TABLE IF EXISTS \"{$t}_prev\"");
         foreach (['files', 'site'] as $what) self::rmdir(self::dir($what, $tree, false));
+        self::rmdir(self::dir('files', $tree, false) . '-prev');
     }
 
     public static function rmdir(string $dir): void
@@ -306,15 +308,89 @@ final class MR_Store
         return $n;
     }
 
+    /**
+     * Before a backup is restored: the tree is not deleted but put aside
+     * (records in "<table>_prev", photos in "files-<tree>-prev"). restore_done()
+     * removes it when the whole backup has arrived; a restore left unfinished
+     * (closed tab, lost connection) for two hours is undone by restore_check().
+     */
     public static function reset(): int
     {
         $t = self::table();
-        MR_Db::pdo()->exec("DELETE FROM \"$t\"");
-        foreach ((array) glob(self::dir('files') . '/*.bin') as $f) if (is_string($f)) @unlink($f);
+        $db = MR_Db::pdo();
+        $files = self::dir('files');
+        // a restore that never finished: what was set aside then is the real tree, keep it
+        $unfinished = (int) MR_Trees::get_opt('restore', 0) > 0;
+        $db->beginTransaction();
+        try {
+            if (!$unfinished) {
+                $db->exec("DROP TABLE IF EXISTS \"{$t}_prev\"");
+                $db->exec("CREATE TABLE \"{$t}_prev\" AS SELECT * FROM \"$t\"");
+            }
+            $db->exec("DELETE FROM \"$t\"");
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+        if ($unfinished) {
+            self::rmdir($files);
+        } else {
+            self::rmdir($files . '-prev');
+            if (is_dir($files)) @rename($files, $files . '-prev');
+        }
+        self::dir('files');
+        MR_Trees::update_opt('restore', time());
         $gen = (int) MR_Trees::get_opt('gen', 1) + 1;
         MR_Trees::update_opt('gen', $gen);
         MR_Trees::update_opt('changed', time());
         return $gen;
+    }
+
+    /** The whole backup arrived: what was set aside before the restore goes. */
+    public static function restore_done(): void
+    {
+        if ((int) MR_Trees::get_opt('restore', 0) === 0) return;
+        $t = self::table();
+        MR_Db::pdo()->exec("DROP TABLE IF EXISTS \"{$t}_prev\"");
+        self::rmdir(self::dir('files') . '-prev');
+        MR_Trees::update_opt('restore', 0);
+    }
+
+    /** While a backup arrives: still going (photos and records keep coming). */
+    public static function restore_alive(): void
+    {
+        $r = (int) MR_Trees::get_opt('restore', 0);
+        if ($r > 0 && $r < time() - 60) MR_Trees::update_opt('restore', time());
+    }
+
+    /** A restore left unfinished for two hours is undone: the tree from before comes back. */
+    public static function restore_check(): void
+    {
+        $r = (int) MR_Trees::get_opt('restore', 0);
+        if ($r === 0 || $r > time() - 7200) return;
+        $t = self::table();
+        $db = MR_Db::pdo();
+        $has = (bool) $db->query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = " . $db->quote($t . '_prev'))->fetchColumn();
+        if ($has) {
+            $db->beginTransaction();
+            try {
+                $db->exec("DELETE FROM \"$t\"");
+                $db->exec("INSERT INTO \"$t\" SELECT * FROM \"{$t}_prev\"");
+                $db->exec("DROP TABLE \"{$t}_prev\"");
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
+            $files = self::dir('files', null, false);
+            if (is_dir($files . '-prev')) {
+                self::rmdir($files);
+                @rename($files . '-prev', $files);
+            }
+            MR_Trees::update_opt('gen', (int) MR_Trees::get_opt('gen', 1) + 1);
+        }
+        MR_Trees::update_opt('restore', 0);
     }
 
     public static function media_path(int $id, bool $thumb): string

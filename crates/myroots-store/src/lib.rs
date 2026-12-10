@@ -79,15 +79,25 @@ impl Store {
         &self.dir
     }
 
-    /// All stored records.
+    /// All stored records. A row that cannot be read (damaged JSON) does not stop the
+    /// tree from opening: it is skipped and kept in `recovered-<time>.json` next to the
+    /// database, so nothing is lost and it can be repaired by hand.
     pub fn load(&self) -> Result<Vec<Record>> {
         let mut st = self.conn.prepare("SELECT kind, id, data FROM records")?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))?;
         let mut out = Vec::new();
+        let mut bad: Vec<serde_json::Value> = Vec::new();
         for row in rows {
             let (k, id, data) = row?;
             let Some(kind) = kind_from(&k) else { continue };
-            out.push(Record { kind, id: id as u64, data: Some(serde_json::from_str(&data)?) });
+            match serde_json::from_str(&data) {
+                Ok(v) => out.push(Record { kind, id: id as u64, data: Some(v) }),
+                Err(e) => bad.push(serde_json::json!({ "kind": k, "id": id, "error": e.to_string(), "data": data })),
+            }
+        }
+        if !bad.is_empty() {
+            let name = format!("recovered-{}.json", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+            let _ = fs::write(self.dir.join(name), serde_json::to_vec_pretty(&bad).unwrap_or_default());
         }
         Ok(out)
     }
@@ -121,7 +131,16 @@ impl Store {
     }
 
     fn write_records(&mut self, records: &[Record]) -> Result<()> {
+        self.write_records_tx(records, false)
+    }
+
+    /// Writes records in one transaction; with `clear_first` the old ones are deleted in the same
+    /// transaction, so a failed write (full disk) leaves the old tree whole.
+    fn write_records_tx(&mut self, records: &[Record], clear_first: bool) -> Result<()> {
         let tx = self.conn.transaction()?;
+        if clear_first {
+            tx.execute("DELETE FROM records", [])?;
+        }
         {
             let mut up = tx.prepare_cached("INSERT INTO records (kind, id, data) VALUES (?1, ?2, ?3) ON CONFLICT(kind, id) DO UPDATE SET data = excluded.data")?;
             let mut del = tx.prepare_cached("DELETE FROM records WHERE kind = ?1 AND id = ?2")?;
@@ -142,8 +161,7 @@ impl Store {
 
     /// Replaces everything (restoring an archive): records and media.
     pub fn replace_all(&mut self, records: &[Record]) -> Result<()> {
-        self.conn.execute("DELETE FROM records", [])?;
-        self.write_records(records)
+        self.write_records_tx(records, true)
     }
 
     /// Removes every media file (before restoring an archive).
@@ -224,6 +242,35 @@ mod tests {
         let p = e.call("person.profile", json!({"id": id}), &c).unwrap();
         assert_eq!(p["person"]["last_name"], "Kowalski");
         assert!(st.has_record(Kind::Person, id).unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_row_does_not_block_the_tree() {
+        let dir = std::env::temp_dir().join(format!("myroots-store-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let st = Store::open(&dir).unwrap();
+        st.conn.execute("INSERT INTO records (kind, id, data) VALUES ('person', 1, '{\"id\":1,\"first_name\":\"Jan\"}')", []).unwrap();
+        st.conn.execute("INSERT INTO records (kind, id, data) VALUES ('person', 2, '{broken')", []).unwrap();
+        let recs = st.load().unwrap();
+        assert_eq!(recs.len(), 1);
+        let kept = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("recovered-"));
+        assert!(kept, "the damaged row is kept in a file");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_all_keeps_the_old_tree_when_writing_fails() {
+        let dir = std::env::temp_dir().join(format!("myroots-store-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut st = Store::open(&dir).unwrap();
+        st.conn.execute("INSERT INTO records (kind, id, data) VALUES ('person', 1, '{\"id\":1}')", []).unwrap();
+        // a trigger makes the write fail half way, like a full disk
+        st.conn.execute_batch("CREATE TRIGGER fail BEFORE INSERT ON records WHEN NEW.id = 3 BEGIN SELECT RAISE(ABORT, 'disk full'); END;").unwrap();
+        let recs = vec![Record { kind: Kind::Person, id: 2, data: Some(json!({"id": 2})) }, Record { kind: Kind::Person, id: 3, data: Some(json!({"id": 3})) }];
+        assert!(st.replace_all(&recs).is_err());
+        let ids: Vec<u64> = st.load().unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(ids, vec![1]);
         let _ = fs::remove_dir_all(&dir);
     }
 }

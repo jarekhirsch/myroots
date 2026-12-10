@@ -44,6 +44,7 @@ class MyRoots_Rest {
 			[ 'methods' => 'POST', 'callback' => [ __CLASS__, 'records_post' ], 'permission_callback' => $edit ],
 		] );
 		register_rest_route( self::NS, '/reset', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'reset' ], 'permission_callback' => $edit ] );
+		register_rest_route( self::NS, '/reset/done', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'reset_done' ], 'permission_callback' => $edit ] );
 		register_rest_route( self::NS, '/media/' . $id, [
 			[ 'methods' => 'GET', 'callback' => [ __CLASS__, 'media_get' ], 'permission_callback' => $edit ],
 			[ 'methods' => 'POST', 'callback' => [ __CLASS__, 'media_post' ], 'permission_callback' => $edit ],
@@ -118,11 +119,14 @@ class MyRoots_Rest {
 	/* ------------------------------------------------------------------ */
 
 	public static function records_get(): void {
+		// a restore left unfinished long ago is undone first
+		MyRoots_Store::restore_check();
 		// streamed straight from the table: big trees would not fit in PHP memory as objects
 		MyRoots_Store::stream_all();
 	}
 
 	public static function records_post( WP_REST_Request $r ) {
+		MyRoots_Store::restore_alive();
 		$b = self::body_json( $r );
 		$n = MyRoots_Store::apply( (array) ( $b['records'] ?? [] ), array_map( 'intval', (array) ( $b['deleted_media'] ?? [] ) ) );
 		if ( is_wp_error( $n ) ) return $n;
@@ -133,7 +137,13 @@ class MyRoots_Rest {
 		return [ 'gen' => MyRoots_Store::reset() ];
 	}
 
+	public static function reset_done(): array {
+		MyRoots_Store::restore_done();
+		return [ 'ok' => true ];
+	}
+
 	public static function media_post( WP_REST_Request $r ) {
+		MyRoots_Store::restore_alive();
 		$id    = (int) $r['id'];
 		$thumb = (int) $r->get_param( 'thumb' ) === 1;
 		$path  = MyRoots_Store::media_path( $id, $thumb );

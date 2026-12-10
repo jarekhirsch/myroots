@@ -18,17 +18,19 @@ function myroots3_uninstall_site() {
 	$up   = wp_upload_dir( null, false );
 	$base = trailingslashit( $up['basedir'] ) . 'myroots';
 	$sec  = (string) get_option( 'myroots3_secret', '' );
-	$opts = [ 'myroots3_db', 'myroots3_secret', 'myroots3_slug', 'myroots3_visibility', 'myroots3_index', 'myroots3_notify_suggestions', 'myroots3_delete_on_uninstall', 'myroots3_rules', 'myroots3_trees' ];
+	$opts = [ 'myroots3_db', 'myroots3_secret', 'myroots3_slug', 'myroots3_visibility', 'myroots3_index', 'myroots3_notify_suggestions', 'myroots3_delete_on_uninstall', 'myroots3_rules', 'myroots3_trees', 'myroots3_files_version' ];
 	foreach ( $ids as $id ) {
 		$id  = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $id ) );
 		$suf = $id === 'default' ? '' : '_' . $id;
 		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . 'myroots_records' . $suf ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . 'myroots_records' . $suf . '_prev' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange
 		if ( $sec !== '' ) {
 			foreach ( [ 'files', 'site' ] as $what ) {
 				myroots3_rmdir( $base . '/' . $what . '-' . $sec . ( $suf === '' ? '' : '-' . $id ) );
 			}
+			myroots3_rmdir( $base . '/files-' . $sec . ( $suf === '' ? '' : '-' . $id ) . '-prev' );
 		}
-		foreach ( [ 'myroots3_gen', 'myroots3_changed', 'myroots3_site', 'myroots3_auto_publish', 'myroots3_inbox', 'myroots3_weather_decided' ] as $o ) {
+		foreach ( [ 'myroots3_gen', 'myroots3_changed', 'myroots3_site', 'myroots3_auto_publish', 'myroots3_inbox', 'myroots3_weather_decided', 'myroots3_restore' ] as $o ) {
 			$opts[] = $o . $suf;
 		}
 	}

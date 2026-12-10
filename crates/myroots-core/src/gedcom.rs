@@ -63,10 +63,12 @@ pub fn decode_file(raw: &[u8]) -> Result<String> {
     Ok(decode(&buf))
 }
 
+/// Deepest level of a GEDCOM line that is read (GEDCOM 5.5.1 needs about 6).
+const MAX_LEVEL: usize = 64;
+
 pub fn parse(text: &str) -> Vec<Node> {
     struct Flat {
         node: Node,
-        level: usize,
         parent: Option<usize>,
         kids: Vec<usize>,
     }
@@ -80,6 +82,12 @@ pub fn parse(text: &str) -> Vec<Node> {
         let t = line.trim_start();
         let mut it = t.splitn(2, ' ');
         let Some(level) = it.next().and_then(|l| l.parse::<usize>().ok()) else { continue };
+        // Real files nest a few levels deep. Deeper lines (a damaged or crafted file) are
+        // skipped: thousands of levels would overflow the stack while the nodes are used,
+        // and a huge number would make parent_at allocate gigabytes.
+        if level > MAX_LEVEL {
+            continue;
+        }
         let rest = it.next().unwrap_or("").trim_start();
         let (xref, rest) = if rest.starts_with('@') {
             match rest[1..].find('@') {
@@ -113,7 +121,7 @@ pub fn parse(text: &str) -> Vec<Node> {
         let value = if value.contains("@@") { value.replace("@@", "@") } else { value.to_string() };
         let idx = flat.len();
         let parent = if level > 0 { parent_at.get(level - 1).copied().flatten() } else { None };
-        flat.push(Flat { node: Node { xref, tag: tag.to_string(), value, children: vec![] }, level, parent, kids: vec![] });
+        flat.push(Flat { node: Node { xref, tag: tag.to_string(), value, children: vec![] }, parent, kids: vec![] });
         if let Some(p) = parent {
             flat[p].kids.push(idx);
         }
@@ -123,7 +131,6 @@ pub fn parse(text: &str) -> Vec<Node> {
         parent_at[level] = Some(idx);
         parent_at.truncate(level + 1);
     }
-    let _ = flat.iter().map(|f| f.level).max();
     // Build nested tree bottom-up.
     let mut built: Vec<Option<Node>> = vec![None; flat.len()];
     for i in (0..flat.len()).rev() {
@@ -1214,12 +1221,20 @@ pub fn import(db: &mut Database, ctx: &Ctx, text: &str, opts: &ImportOptions) ->
                 if h != child && !ops::creates_cycle(db, child, h) {
                     cp.set_parent(ParentRole::Father, Some(h), frel);
                     changed = true;
+                } else if h != child {
+                    // the file says this person is their own ancestor: the link is left out, and said so
+                    let name = |id: Id| db.persons.get(&id).map(|p| p.full_name()).unwrap_or_default();
+                    rep.warnings.push(("ancestor_cycle".into(), format!("{} / {}", name(child), name(h))));
                 }
             }
             if let Some(w) = wife {
                 if w != child && !ops::creates_cycle(db, child, w) {
                     cp.set_parent(ParentRole::Mother, Some(w), mrel);
                     changed = true;
+                } else if w != child {
+                    // the file says this person is their own ancestor: the link is left out, and said so
+                    let name = |id: Id| db.persons.get(&id).map(|p| p.full_name()).unwrap_or_default();
+                    rep.warnings.push(("ancestor_cycle".into(), format!("{} / {}", name(child), name(w))));
                 }
             }
             if changed {
@@ -1388,7 +1403,12 @@ pub fn ext_for_mime(mime: &str) -> &'static str {
         "audio/ogg" | "audio/opus" => "ogg",
         "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
         "audio/flac" | "audio/x-flac" => "flac",
-        _ => "jpg",
+        "image/heic" | "image/heif" => "heic",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        // other pictures (and the default of old records) as jpg; anything else is not called a photo
+        m if m.is_empty() || m.starts_with("image/") => "jpg",
+        _ => "bin",
     }
 }
 
@@ -1859,6 +1879,21 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
     use crate::life;
+
+    #[test]
+    fn deep_nesting_does_not_overflow_the_stack() {
+        // 20 000 levels in about 300 KB: crashed the WASM engine (1 MB stack) before
+        let mut g = String::from("0 HEAD\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Jan /Kowalski/\n");
+        for l in 1..20_000 {
+            g += &format!("{l} NOTE x\n");
+        }
+        g += "99999999999999 NOTE huge level\n0 TRLR\n";
+        let h = std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
+            let nodes = parse(&g);
+            nodes.len()
+        });
+        assert_eq!(h.unwrap().join().unwrap(), 3);
+    }
 
     const SAMPLE: &str = "0 HEAD\n1 CHAR UTF-8\n0 @N1@ NOTE Shared note\n1 CONT second line\n0 @S1@ SOUR\n1 TITL Parish book\n0 @I1@ INDI\n1 NAME Jan /Kowalski/\n1 SEX M\n1 BIRT\n2 DATE ABT 1900\n2 PLAC Kraków\n3 MAP\n4 LATI N50.06\n4 LONG E19.94\n2 SOUR @S1@\n1 NOTE @N1@\n1 BURI\n2 DATE 1970\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Anna /Nowak/\n1 SEX F\n1 FAMS @F1@\n0 @I3@ INDI\n1 NAME Ewa /Kowalska/\n1 SEX F\n1 FAMC @F1@\n2 PEDI adopted\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 MARR\n2 DATE 12 JUN 1925\n1 CHIL @I3@\n0 @PET1@ _PET\n1 NAME Burek\n1 _SPECIES dog\n1 _OWNER @I1@\n0 TRLR\n";
 

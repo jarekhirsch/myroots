@@ -95,7 +95,7 @@ Ocena: „tak” to pełna obsługa, „część.” to obsługa z uproszczeniem
 | `FONE`, `ROMN` (fonetyka, transliteracja) | nie | nie | |
 | Daty dokładne, miesiąc i rok, sam rok | tak | tak | |
 | `ABT`, `CAL`, `EST`, `INT`, `BEF`, `AFT`, `BET … AND …` | tak | tak | `CAL`, `EST` i `INT` jako „około” (eksport `ABT`). |
-| `FROM … TO …` | część. | część. | Zapisywany jako przedział dat (jak `BET … AND …`); eksport `BET … AND …`. |
+| `FROM … TO …` | część. | część. | Zapisywany jako przedział dat (jak `BET … AND …`); eksport `BET … AND …`. Samo `FROM x` jako „po x” (`AFT`), samo `TO x` jako „przed x” (`BEF`). |
 | Frazy dat `(…)` | część. | nie | Z frazy brana jest data, jeśli jest. |
 | Kalendarz juliański (`@#DJULIAN@`, `JULIAN`) | tak | nie | Pełna data przeliczana na gregoriańską (np. 5 X 1582 → 15 X 1582); podwójny rok (`1699/00`) = późniejszy rok. Sam miesiąc albo rok zostaje bez zmian. |
 | Kalendarz hebrajski (`@#DHEBREW@`, `HEBREW`), francuski republikański (`@#DFRENCH R@`, `FRENCH_R`) | tak | nie | Przeliczane na gregoriański (dzień dokładnie, miesiąc i rok w przybliżeniu: rok, w którym się zaczyna). Eksport zawsze gregoriański. |

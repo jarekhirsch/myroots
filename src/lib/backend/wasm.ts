@@ -76,6 +76,23 @@ const webTrees: TreesApi = {
   },
 };
 
+/** Databases of a restore that never finished (closed tab): not in the list of trees, so removed. */
+function removeOrphanDbs() {
+  const list = (indexedDB as any).databases as undefined | (() => Promise<{ name?: string }[]>);
+  if (!list) return;
+  const known = new Set(readRegistry().trees.map((t) => idb.dbNameFor(t.id)));
+  list
+    .call(indexedDB)
+    .then((dbs) => {
+      for (const d of dbs) {
+        // only a day after it was started: another tab may be restoring right now
+        const m = d.name && /^myroots-t(\d+)x*$/.exec(d.name);
+        if (m && !known.has(d.name!) && Number(m[1]) < Date.now() - 86_400_000) indexedDB.deleteDatabase(d.name!);
+      }
+    })
+    .catch(() => {});
+}
+
 export class WasmBackend implements Backend {
   platform = 'web' as const;
   readonly = false;
@@ -95,6 +112,7 @@ export class WasmBackend implements Backend {
       b.persist();
     }
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    removeOrphanDbs();
     return b;
   }
 
@@ -201,17 +219,35 @@ export class WasmBackend implements Backend {
     const recordsJson = this.engine.import_archive(opened ? opened.records : new Uint8Array(await file.arrayBuffer()), () => {});
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
-    await idb.clear('records');
-    await idb.clear('blobs');
-    const recs = JSON.parse(recordsJson) as { kind: string; id: number }[];
-    await idb.write('records', recs.map((r) => [`${r.kind}:${r.id}`, r]));
-    const photos = opened?.photos || [];
-    for (let i = 0; i < photos.length; i += 20) {
-      onProgress?.(i, photos.length);
-      const batch = photos.slice(i, i + 20);
-      await idb.write('blobs', await Promise.all(batch.map(async (p) => [p.thumb ? `${p.id}_t` : `${p.id}`, await p.read()] as [string, any])));
+    // The backup goes into a new database; the list of trees switches to it only when
+    // everything is written. A closed tab or a full disk in between leaves the old tree whole.
+    const reg = readRegistry();
+    const oldId = reg.current;
+    let newId = `t${Date.now()}`;
+    while (reg.trees.some((t) => t.id === newId)) newId += 'x';
+    idb.useTree(newId);
+    try {
+      const recs = JSON.parse(recordsJson) as { kind: string; id: number }[];
+      await idb.write('records', recs.map((r) => [`${r.kind}:${r.id}`, r]));
+      const photos = opened?.photos || [];
+      for (let i = 0; i < photos.length; i += 20) {
+        onProgress?.(i, photos.length);
+        const batch = photos.slice(i, i + 20);
+        await idb.write('blobs', await Promise.all(batch.map(async (p) => [p.thumb ? `${p.id}_t` : `${p.id}`, await p.read()] as [string, any])));
+      }
+      onProgress?.(photos.length, photos.length);
+    } catch (e) {
+      idb.useTree(oldId);
+      await idb.deleteDb(newId).catch(() => {});
+      throw e;
     }
-    onProgress?.(photos.length, photos.length);
+    const now = readRegistry();
+    const entry = now.trees.find((t) => t.id === oldId);
+    if (entry) entry.id = newId;
+    else now.trees.push({ id: newId, name: '', created: Date.now() });
+    now.current = newId;
+    writeRegistry(now);
+    await idb.deleteDb(oldId).catch(() => {});
   }
 
   async exportSite(): Promise<string | null> {
