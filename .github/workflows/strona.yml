@@ -29,11 +29,11 @@ jobs:
       # the release to deploy: the published one, or the tag given by hand
       REL: ${{ github.event.release.tag_name || inputs.release }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
 
@@ -73,7 +73,7 @@ jobs:
           cp_if "*.apk" MyRoots-android.apk
           node scripts/updater-json.mjs "$V" assets release/updates || echo "No signed update files (secret TAURI_SIGNING_PRIVATE_KEY not set): no automatic update."
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: myroots.cc
           path: |
@@ -88,13 +88,13 @@ jobs:
         id: rel1
         continue-on-error: true
         if: env.DEPLOY == 'true' && env.REL != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: release/
           server-dir: ${{ vars.FTP_DIR || './' }}
           state-name: .ftp-deploy-release.json
@@ -102,25 +102,25 @@ jobs:
         if: steps.rel1.outcome == 'failure'
         id: rel2
         continue-on-error: true
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: release/
           server-dir: ${{ vars.FTP_DIR || './' }}
           state-name: .ftp-deploy-release.json
       - name: Upload the release (3rd try)
         if: steps.rel2.outcome == 'failure'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: release/
           server-dir: ${{ vars.FTP_DIR || './' }}
           state-name: .ftp-deploy-release.json
@@ -130,13 +130,13 @@ jobs:
         id: site1
         continue-on-error: true
         if: env.DEPLOY == 'true'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: site/
           server-dir: ${{ vars.FTP_DIR || './' }}
           state-name: .ftp-deploy-site.json
@@ -149,13 +149,13 @@ jobs:
         if: steps.site1.outcome == 'failure'
         id: site2
         continue-on-error: true
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: site/
           server-dir: ${{ vars.FTP_DIR || './' }}
           state-name: .ftp-deploy-site.json
@@ -166,13 +166,13 @@ jobs:
             updates/**
       - name: Upload the site (3rd try)
         if: steps.site2.outcome == 'failure'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: site/
           server-dir: ${{ vars.FTP_DIR || './' }}
           state-name: .ftp-deploy-site.json
@@ -200,13 +200,13 @@ jobs:
         id: demo1
         continue-on-error: true
         if: steps.demo.outputs.ready == 'true'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.DEMO_FTP_SERVER || secrets.FTP_SERVER }}
           username: ${{ secrets.DEMO_FTP_USERNAME || secrets.FTP_USERNAME }}
           password: ${{ secrets.DEMO_FTP_PASSWORD || secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: demo/myroots-server/
           server-dir: ${{ vars.DEMO_FTP_DIR }}
           state-name: .ftp-deploy-demo.json
@@ -220,13 +220,13 @@ jobs:
         if: steps.demo1.outcome == 'failure'
         id: demo2
         continue-on-error: true
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.DEMO_FTP_SERVER || secrets.FTP_SERVER }}
           username: ${{ secrets.DEMO_FTP_USERNAME || secrets.FTP_USERNAME }}
           password: ${{ secrets.DEMO_FTP_PASSWORD || secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: demo/myroots-server/
           server-dir: ${{ vars.DEMO_FTP_DIR }}
           state-name: .ftp-deploy-demo.json
@@ -238,13 +238,13 @@ jobs:
             lib/.htaccess
       - name: Upload the demo (3rd try)
         if: steps.demo2.outcome == 'failure'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@8e83cea8672e3fbcbb9fdafff34debf6ae4c5f65 # v4.3.5
         with:
           server: ${{ secrets.DEMO_FTP_SERVER || secrets.FTP_SERVER }}
           username: ${{ secrets.DEMO_FTP_USERNAME || secrets.FTP_USERNAME }}
           password: ${{ secrets.DEMO_FTP_PASSWORD || secrets.FTP_PASSWORD }}
           timeout: 120000
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          protocol: ${{ vars.FTP_PROTOCOL == 'ftps-legacy' && 'ftps-legacy' || 'ftps' }}
           local-dir: demo/myroots-server/
           server-dir: ${{ vars.DEMO_FTP_DIR }}
           state-name: .ftp-deploy-demo.json
