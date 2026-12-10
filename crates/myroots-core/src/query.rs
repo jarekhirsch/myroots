@@ -59,7 +59,7 @@ pub fn summary(p: &Person, max_age: u32, today: NaiveDate) -> Summary {
         birth_place: p.birth_place.clone(),
         death_date: p.death_date.clone(),
         death_place: p.death_place.clone(),
-        years: life::years(&p),
+        years: life::years(p),
         clans: p.clans.clone(),
         photo: p.photo,
         living: life::is_alive(p, max_age, today),

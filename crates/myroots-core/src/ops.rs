@@ -1282,7 +1282,7 @@ pub fn assign_clan(db: &mut Database, name: &str, persons: &[Id], add: bool) -> 
     let mut n = 0;
     for id in persons {
         let Some(p) = db.persons.get(id) else { continue };
-        let has = p.clans.iter().any(|c| *c == name);
+        let has = p.clans.contains(&name);
         if has == add {
             continue;
         }

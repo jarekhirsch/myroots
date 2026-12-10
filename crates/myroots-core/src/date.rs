@@ -349,7 +349,7 @@ fn other_calendar(cal: Cal, parts: &[&str]) -> String {
         },
         _ => return String::new(),
     };
-    if cal == Cal::Hebrew && (y < 3800 || y > 6000) || cal == Cal::French && !(1..=20).contains(&y) {
+    if cal == Cal::Hebrew && !(3800..=6000).contains(&y) || cal == Cal::French && !(1..=20).contains(&y) {
         return String::new();
     }
     match (m, d) {

@@ -110,3 +110,9 @@ export function search<T>(list: readonly T[], key: string, text: (x: T) => strin
   }
   return out;
 }
+
+const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+/** Text made safe for HTML built by hand (map popups, tree cards). */
+export function esc(s: unknown): string {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+}

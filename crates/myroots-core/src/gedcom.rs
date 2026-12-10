@@ -474,7 +474,7 @@ fn extract(node: &Node, c: &Ctx2) -> Parsed {
         p.first_name = given;
         p.last_name = surname;
         let marnm = [name.val("_MARNM"), node.val("_MARNM")].into_iter().find(|v| !v.is_empty()).unwrap_or_default();
-        let married_name = names.iter().filter(|n| ntype(n) == "married").map(|n| split(n).1).filter(|s| !s.is_empty()).last();
+        let married_name = names.iter().filter(|n| ntype(n) == "married").map(|n| split(n).1).filter(|s| !s.is_empty()).next_back();
         if c.myroots && married_name.is_none() {
             // files of the WordPress plugin: _MARNM (or NPFX) = maiden name
             p.maiden_name = if !marnm.is_empty() { marnm } else { name.val("NPFX") };

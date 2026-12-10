@@ -14,7 +14,7 @@
   import Flower from '../lib/icons/FlowerTulip.svelte';
   import 'leaflet/dist/leaflet.css';
   import 'leaflet.markercluster/dist/MarkerCluster.css';
-  import { haystack, norm, words } from '../lib/text';
+  import { esc, haystack, norm, words } from '../lib/text';
   import type { GraveEntry } from '../lib/types';
 
   const list = useLoad(() => call<GraveEntry[]>('graves.list'));
@@ -143,9 +143,6 @@
   let layer: any = null;
   let Lf: any = null;
   const located = $derived(shown.filter((g) => g.grave.lat != null && g.grave.lng != null));
-  function esc(s: string) {
-    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-  }
   $effect(() => {
     if (!el || !mapOn) return;
     let cancelled = false;
