@@ -1414,6 +1414,28 @@ pub fn save_settings(db: &mut Database, mut s: Settings) {
     }
     own.sort_by_cached_key(|e| date::sort_key(&e.date));
     s.history.own = own;
+    s.people_filters = s
+        .people_filters
+        .iter()
+        .map(|f| PeopleFilter {
+            name: clean(&f.name).chars().take(100).collect(),
+            q: clean(&f.q).chars().take(200).collect(),
+            clan: clean(&f.clan).chars().take(100).collect(),
+            gender: clean(&f.gender).chars().take(4).collect(),
+            life: clean(&f.life).chars().take(10).collect(),
+            status: clean(&f.status).chars().take(12).collect(),
+            any: f.any,
+            rules: f
+                .rules
+                .iter()
+                .map(|r| FilterRule { field: clean(&r.field).chars().take(100).collect(), op: clean(&r.op).chars().take(12).collect(), value: clean(&r.value).chars().take(200).collect() })
+                .filter(|r| !r.field.is_empty() && !r.op.is_empty())
+                .take(20)
+                .collect(),
+        })
+        .filter(|f| !f.name.is_empty())
+        .take(50)
+        .collect();
     s.tree_start_person = s.tree_start_person.filter(|p| db.persons.contains_key(p));
     s.privacy.sections.retain(|x| crate::privacy::SECTIONS.contains(&x.as_str()));
     s.privacy.fields.retain(|x| crate::privacy::FIELDS.contains(&x.as_str()));

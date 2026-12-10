@@ -44,7 +44,7 @@ Zasada: **wszystkie zmiany przez `put_*`/`del_*`**. Kod, który musi zmienić ma
 ## Wszystkie metody
 
 <!-- auto:engine-methods -->
-Metod: 81. „odczyt” = pasuje do `READ` w `src/lib/api.svelte.ts` (nie odświeża widoków). „strona” = dozwolona na stronie rodzinnej (`READ_ONLY` w `engine.rs`).
+Metod: 83. „odczyt” = pasuje do `READ` w `src/lib/api.svelte.ts` (nie odświeża widoków). „strona” = dozwolona na stronie rodzinnej (`READ_ONLY` w `engine.rs`).
 
 | Metoda | Rodzaj | Strona |
 |---|---|---|
@@ -55,6 +55,7 @@ Metod: 81. „odczyt” = pasuje do `READ` w `src/lib/api.svelte.ts` (nie odświ
 | `settings.save` | **zapis** |  |
 | `data.reset` | **zapis** |  |
 | `people.summaries` | odczyt | tak |
+| `people.filter` | odczyt | tak |
 | `person.profile` | odczyt | tak |
 | `person.edit` | odczyt |  |
 | `person.create` | **zapis** |  |
@@ -73,6 +74,7 @@ Metod: 81. „odczyt” = pasuje do `READ` w `src/lib/api.svelte.ts` (nie odświ
 | `pet.get` | odczyt | tak |
 | `pet.save` | **zapis** |  |
 | `pet.delete` | **zapis** |  |
+| `events.names` | odczyt | tak |
 | `sources.list` | odczyt | tak |
 | `sources.brief` | odczyt |  |
 | `source.get` | odczyt | tak |

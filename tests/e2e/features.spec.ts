@@ -111,3 +111,65 @@ test('report a problem and the safety net', async ({ page, errors }) => {
   const gh = await d.getByRole('link', { name: 'GitHub' }).getAttribute('href');
   expect(gh).toContain('/issues/new?');
 });
+
+test('advanced people filter, saved filters, event types and historical background', async ({ page }) => {
+  await newPerson(page, 'Jan', 'Kowalski', '1901-02-03');
+  await newPerson(page, 'Anna', 'Nowak', '1950-05-06');
+  await newPerson(page, 'Piotr', 'Zieliński');
+
+  // the event name suggests the standard GEDCOM types
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await page.getByRole('tab', { name: 'Biography and events' }).click();
+  await expect(page.locator('#event-types option[value="Census"]')).toHaveCount(1);
+  await expect(page.locator('#event-types option[value="Military service"]')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Add event' }).click();
+  await page.locator('label.field', { hasText: 'Event name' }).locator('input').fill('Emigration');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await toast(page, 'Saved.');
+
+  // conditions: born before 1920, or with no date of birth
+  await open(page, '#/people');
+  await page.getByRole('button', { name: 'More filters' }).click();
+  const rule = page.locator('.adv .rule').first();
+  await rule.getByLabel('Field').selectOption('birth_date');
+  await rule.getByLabel('Condition').selectOption('before');
+  await rule.getByLabel('Value').fill('1920');
+  await expect(page.locator('main .lead')).toHaveText('1 person');
+  await page.getByRole('button', { name: 'Add condition' }).click();
+  const second = page.locator('.adv .rule').nth(1);
+  await second.getByLabel('Field').selectOption('birth_date');
+  await second.getByLabel('Condition').selectOption('empty');
+  await expect(page.locator('main .lead')).toHaveText('0 people');
+  await page.getByLabel('Match').selectOption({ label: 'Any condition may match' });
+  await expect(page.locator('main .lead')).toHaveText('2 people');
+
+  // saved under a name, picked again after clearing
+  await page.getByRole('button', { name: 'Save filter…' }).click();
+  await page.getByRole('dialog').locator('input').fill('To check');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await toast(page, 'Filter saved');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('main .lead')).toHaveText('3 people');
+  await page.getByLabel('Saved filters').selectOption('To check');
+  await expect(page.locator('main .lead')).toHaveText('2 people');
+  await page.getByRole('button', { name: 'Delete saved filter' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByLabel('Saved filters')).toHaveCount(0);
+
+  // a life event: people who emigrated (the engine also reads events and notes)
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByRole('button', { name: 'Add condition' }).click();
+  const ev = page.locator('.adv .rule').first();
+  await ev.getByLabel('Field').selectOption('event');
+  await ev.getByLabel('Condition').selectOption('is');
+  await ev.getByLabel('Value').fill('emigration');
+  await expect(page.locator('main .lead')).toHaveText('1 person');
+  await expect(page.locator('main').getByText('Piotr Zieliński')).toBeVisible();
+
+  // historical background: all built-in events off at once, and on again
+  await open(page, '#/settings?tab=history');
+  await page.getByRole('button', { name: 'Turn all off' }).click();
+  await expect(page.locator('ul.builtin input:checked')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Turn all on' }).click();
+  await expect(page.locator('ul.builtin input:not(:checked)')).toHaveCount(0);
+});

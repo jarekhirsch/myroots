@@ -81,6 +81,121 @@ pub fn summaries(db: &Database, ctx: &Ctx) -> Vec<Summary> {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Advanced filter of the People list                                  */
+/* ------------------------------------------------------------------ */
+
+/// Text fields of a person the advanced filter can test, besides `event`
+/// (names of the life events), `clans`, `photo` and `custom:<group>/<field>`.
+pub const PERSON_FILTER_FIELDS: &[&str] = &[
+    "first_name", "last_name", "maiden_name", "nickname", "birth_date", "birth_place", "death_date", "death_place", "death_cause", "occupation", "education",
+    "faith", "residence", "height", "eye_color", "blood_type", "biography", "notes", "research",
+];
+
+/// Values of one field of a person (several for events and clans); None for an unknown field.
+fn person_field<'a>(p: &'a Person, field: &str) -> Option<Vec<&'a str>> {
+    let one = |v: &'a String| Some(vec![v.as_str()]);
+    match field {
+        "first_name" => one(&p.first_name),
+        "last_name" => one(&p.last_name),
+        "maiden_name" => one(&p.maiden_name),
+        "nickname" => one(&p.nickname),
+        "birth_date" => one(&p.birth_date),
+        "birth_place" => one(&p.birth_place),
+        "death_date" => one(&p.death_date),
+        "death_place" => one(&p.death_place),
+        "death_cause" => one(&p.death_cause),
+        "occupation" => one(&p.occupation),
+        "education" => one(&p.education),
+        "faith" => one(&p.faith),
+        "residence" => one(&p.residence),
+        "height" => one(&p.height),
+        "eye_color" => one(&p.eye_color),
+        "blood_type" => one(&p.blood_type),
+        "biography" => one(&p.biography),
+        "notes" => one(&p.notes),
+        "research" => one(&p.research),
+        "event" => Some(p.events.iter().map(|e| e.name.as_str()).collect()),
+        "clans" => Some(p.clans.iter().map(|c| c.as_str()).collect()),
+        "photo" => Some(if p.photo.is_some() { vec!["1"] } else { vec![] }),
+        _ => {
+            let (g, f) = field.strip_prefix("custom:")?.split_once('/')?;
+            Some(p.custom.get(g).and_then(|m| m.get(f)).map(|v| vec![v.as_str()]).unwrap_or_default())
+        }
+    }
+}
+
+/// Text of a value as the filter compares it: HTML tags dropped, case, accents
+/// and punctuation ignored.
+fn filter_norm(v: &str) -> String {
+    let mut plain = String::with_capacity(v.len());
+    let mut tag = false;
+    for c in v.chars() {
+        match c {
+            '<' => tag = true,
+            '>' if tag => {
+                tag = false;
+                plain.push(' ');
+            }
+            _ if !tag => plain.push(c),
+            _ => {}
+        }
+    }
+    crate::model::norm(&plain).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Ids of the people meeting all the conditions (or any of them with `any`).
+/// Operators: is, is_not, contains, empty, not_empty, before / after (the
+/// year of a date). An unknown field or operator matches nobody, so a mistake
+/// never shows everyone; no conditions match everyone.
+pub fn filter_people(db: &Database, rules: &[FilterRule], any: bool) -> Vec<Id> {
+    struct Cond<'a> {
+        field: &'a str,
+        op: &'a str,
+        value: String,
+        year: Option<i32>,
+    }
+    let conds: Vec<Cond> = rules.iter().map(|r| Cond { field: r.field.as_str(), op: r.op.as_str(), value: filter_norm(&r.value), year: r.value.trim().parse().ok() }).collect();
+    let test = |p: &Person, c: &Cond| -> bool {
+        let Some(raw) = person_field(p, c.field) else { return false };
+        if c.op == "before" || c.op == "after" {
+            let (Some(want), Some(have)) = (c.year, raw.first().and_then(|v| date::year(v))) else { return false };
+            return if c.op == "before" { have < want } else { have > want };
+        }
+        let vals: Vec<String> = raw.iter().map(|v| filter_norm(v)).filter(|v| !v.is_empty()).collect();
+        match c.op {
+            "empty" => vals.is_empty(),
+            "not_empty" => !vals.is_empty(),
+            "is" => vals.contains(&c.value),
+            "is_not" => !vals.contains(&c.value),
+            "contains" => vals.iter().any(|v| v.contains(&c.value)),
+            _ => false,
+        }
+    };
+    db.persons
+        .values()
+        .filter(|p| conds.is_empty() || if any { conds.iter().any(|c| test(p, c)) } else { conds.iter().all(|c| test(p, c)) })
+        .map(|p| p.id)
+        .collect()
+}
+
+/// Names of the life events used in the tree, the most used first.
+pub fn event_names(db: &Database) -> Vec<String> {
+    let mut count: HashMap<String, (String, usize)> = HashMap::new();
+    for p in db.persons.values() {
+        for e in &p.events {
+            let name = e.name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            count.entry(crate::model::norm(name)).or_insert_with(|| (name.to_string(), 0)).1 += 1;
+        }
+    }
+    let mut v: Vec<(String, usize)> = count.into_values().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    v.into_iter().take(500).map(|x| x.0).collect()
+}
+
+/* ------------------------------------------------------------------ */
 /*  Overview (dashboard)                                                */
 /* ------------------------------------------------------------------ */
 
@@ -1028,6 +1143,44 @@ mod tests {
         assert_eq!(next_occurrence(NaiveDate::from_ymd_opt(1952, 2, 29).unwrap(), t), NaiveDate::from_ymd_opt(2027, 2, 28));
         let leap = NaiveDate::from_ymd_opt(2027, 12, 1).unwrap();
         assert_eq!(next_occurrence(NaiveDate::from_ymd_opt(1952, 2, 29).unwrap(), leap), NaiveDate::from_ymd_opt(2028, 2, 29));
+    }
+
+
+    #[test]
+    fn people_filter() {
+        use crate::ops::{create_person, RelationEdits};
+        let c = Ctx::new(0, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+        let mut db = Database::new(0);
+        let status = |v: &str| {
+            let mut m = BTreeMap::new();
+            if !v.is_empty() {
+                m.insert("research".to_string(), BTreeMap::from([("status".to_string(), v.to_string())]));
+            }
+            m
+        };
+        let ev = |n: &str| LifeEvent { name: n.into(), ..Default::default() };
+        let a = create_person(&mut db, &c, Person { first_name: "Anna".into(), birth_date: "1901-03-04".into(), occupation: "Nauczycielka".into(), custom: status("W toku"), events: vec![ev("Chrzest")], ..Default::default() }, RelationEdits::default()).unwrap();
+        let b = create_person(&mut db, &c, Person { first_name: "Jan".into(), birth_date: "ABT 1950".into(), occupation: "<p>rolnik</p>".into(), custom: status("Gotowe"), ..Default::default() }, RelationEdits::default()).unwrap();
+        let x = create_person(&mut db, &c, Person { first_name: "Ola".into(), custom: status(""), ..Default::default() }, RelationEdits::default()).unwrap();
+        let f = |field: &str, op: &str, value: &str| FilterRule { field: field.into(), op: op.into(), value: value.into() };
+        let run = |fs: Vec<FilterRule>, any: bool| {
+            let mut v = filter_people(&db, &fs, any);
+            v.sort();
+            v
+        };
+        assert_eq!(run(vec![f("custom:research/status", "is", "w toku")], false), vec![a]);
+        assert_eq!(run(vec![f("custom:research/status", "empty", "")], false), vec![x]);
+        assert_eq!(run(vec![f("custom:research/status", "is_not", "Gotowe")], false), vec![a, x]);
+        assert_eq!(run(vec![f("occupation", "is", "Rolnik")], false), vec![b]);
+        assert_eq!(run(vec![f("occupation", "contains", "nauczyc"), f("event", "is", "chrzest")], false), vec![a]);
+        assert_eq!(run(vec![f("occupation", "not_empty", ""), f("event", "empty", "")], false), vec![b]);
+        assert_eq!(run(vec![f("birth_date", "before", "1920")], false), vec![a]);
+        assert_eq!(run(vec![f("birth_date", "after", "1920"), f("birth_date", "empty", "")], true), vec![b, x]);
+        assert_eq!(run(vec![], false), vec![a, b, x]);
+        // a mistake never shows everyone
+        assert!(run(vec![f("password", "not_empty", "")], false).is_empty());
+        assert!(run(vec![f("occupation", "like", "x")], false).is_empty());
+        assert!(run(vec![f("birth_date", "before", "abc")], false).is_empty());
     }
 }
 

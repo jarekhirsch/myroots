@@ -350,6 +350,10 @@
     <div class="panel">
       <h2>{t('History of Poland')} <span class="muted small">({POLAND.length - s.history.off.length} / {POLAND.length})</span></h2>
       <p class="hint">{t('Built-in events. Untick the ones you do not want to see; to word one differently, untick it and add your own.')} {t('Local events (marked “only”) appear for people whose places on the map lie in that region.')}</p>
+      <div class="row-btns">
+        {#if s.history.off.length}<button class="btn sm ghost" onclick={() => (s.history!.off = [])}>{t('Turn all on')}</button>{/if}
+        {#if s.history.off.length < POLAND.length}<button class="btn sm ghost" onclick={() => (s.history!.off = POLAND.map((e) => e.date))}>{t('Turn all off')}</button>{/if}
+      </div>
       <ul class="builtin">
         {#each POLAND as e (e.date)}
           <li>
@@ -361,7 +365,6 @@
           </li>
         {/each}
       </ul>
-      {#if s.history.off.length}<button class="btn sm ghost" onclick={() => (s.history!.off = [])}>{t('Turn all on')}</button>{/if}
     </div>
   {:else if tab === 'notifications'}
     <div class="panel">
@@ -393,6 +396,12 @@
     grid-template-columns: minmax(250px, auto) minmax(0, 1.3fr) minmax(0, 1fr) auto;
     gap: 8px;
     align-items: center;
+    margin-bottom: 8px;
+  }
+  .row-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-bottom: 8px;
   }
   .builtin {

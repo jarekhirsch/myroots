@@ -1,5 +1,17 @@
 # Changes
 
+## 3.3.0 (in preparation)
+
+**People list**
+- More filters: conditions on standard fields (for example occupation, place of birth, education, notes, profile photo), on life events (for example "has a Census event") and on custom fields. Conditions "contains", "is", "is not", "is empty", "is not empty", and for dates "before the year" and "after the year". They can be combined: all must match, or any one is enough.
+- Saved filters: a set you use often (for example the custom field "Research status" equal to "Missing sources") is saved under a name and picked with one click. Filters stay in the `.myroots` backup and are shared by editors on the server; they never go to the family website.
+
+**Events**
+- The "Event name" field suggests the standard GEDCOM event types (baptism, census, emigration, military service and others) and the names already used in the tree. Any other name can still be typed. Standard types are exported to GEDCOM with their proper tag, custom ones as `EVEN` with `TYPE`.
+
+**Historical background**
+- Settings, "Historical background": a "Turn all off" button for the built-in events of Polish history (next to "Turn all on"). Useful when researching families from other countries.
+
 ## 3.2.1 (2026-12-10)
 
 A fix release: security, privacy and data protection.

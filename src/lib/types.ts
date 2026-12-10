@@ -88,6 +88,10 @@ export interface Profile {
 
 export interface EditModel { person: Person; unions: UnionView[]; children: Id[]; sources: Id[] }
 
+/** A condition of the advanced people filter (see `peoplefilter.ts`). */
+export interface FilterRule { field: string; op: string; value: string }
+export interface PeopleFilter { name: string; q: string; clan: string; gender: string; life: string; status: string; any: boolean; rules: FilterRule[] }
+
 export interface CustomField { id: string; name: string; type: string; options: string[] }
 export interface CustomGroup { id: string; name: string; fields: CustomField[] }
 
@@ -108,6 +112,8 @@ export interface Settings {
   language: string;
   /** "facts" (or ""): sources next to every fact in the edit form; "general": one list per person with ticks. */
   sources_mode?: string;
+  /** Saved filters of the people list. */
+  people_filters?: PeopleFilter[];
 }
 
 export interface AppInfo {

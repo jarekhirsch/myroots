@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, call } from '../lib/api.svelte';
+  import { app, call, callShared } from '../lib/api.svelte';
   import { go, back } from '../lib/router.svelte';
   import { t, tx } from '../lib/i18n/index.svelte';
   import { relLabel } from '../lib/format';
@@ -17,6 +17,7 @@
   import CitationButton from '../lib/components/CitationButton.svelte';
   import { FACTS, perFact, personCites, withPersonCites } from '../lib/citations';
   import { ROLES, roleLabel } from '../lib/assoc';
+  import { eventSuggestions } from '../lib/eventtypes';
   import Plus from '../lib/icons/Plus.svelte';
   import X from '../lib/icons/X.svelte';
   import Up from '../lib/icons/ArrowUp.svelte';
@@ -107,6 +108,10 @@
     person.citation_info = r.citation_info;
   }
   const schema = $derived(app.settings?.custom_schema || []);
+  // names for the event name field: standard GEDCOM types and the names used in the tree
+  let usedEvents = $state.raw<string[]>([]);
+  callShared<string[]>('events.names').then((v) => (usedEvents = v), () => {});
+  const eventTypes = $derived(eventSuggestions([...usedEvents, ...person.events.map((e) => e.name)]));
 
   function addUnion() {
     unions = [...unions, { id: 0, a: id || 0, b: null, partner_first_name: '', partner_last_name: '', date: '', place: '', end_cause: 'ongoing', end_date: '', informal: false, external: false }];
@@ -429,7 +434,7 @@
           {#each person.events as ev, i (i)}
             <div class="event">
               <div class="form-grid">
-                <label class="field"><span class="lbl">{t('Event name')}</span><input type="text" bind:value={ev.name} /></label>
+                <label class="field"><span class="lbl">{t('Event name')}</span><input type="text" bind:value={ev.name} list="event-types" placeholder={t('Choose or type a name')} /></label>
                 <label class="field"><span class="lbl">{t('Date')}</span><DateInput bind:value={ev.date} /></label>
                 <label class="field full"><span class="lbl">{t('Place')}</span><PlaceInput bind:value={ev.place} /></label>
                 <div class="field full"><span class="lbl">{t('Description')}</span><RichText bind:value={ev.description} minHeight={80} label={t('Description')} /></div>
@@ -443,6 +448,9 @@
               </div>
             </div>
           {/each}
+          <datalist id="event-types">
+            {#each eventTypes as n}<option value={n}></option>{/each}
+          </datalist>
           <button type="button" class="btn sm" onclick={addEvent}><Plus size={15} /> {t('Add event')}</button>
         </div>
         <div class="panel">
