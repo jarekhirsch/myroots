@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { EVENT_NAMES } from '../lib/eventtypes';
   import { app, call, refreshInfo, bump } from '../lib/api.svelte';
   import { backend } from '../lib/backend';
   import { route, go } from '../lib/router.svelte';
@@ -61,18 +62,6 @@
   // a GEDCOM file usually goes to other people: living people only by name unless unticked
   let exp = $state({ notes: true, attrs: true, sources: true, places: true, pets: true, published_only: false, hide_living: true });
 
-  const EVENT_NAMES = () => ({
-    BAPM: t('Baptism'), CHR: t('Christening'), CONF: t('Confirmation'), FCOM: t('First communion'), BURI: t('Burial'), CREM: t('Cremation'),
-    ADOP: t('Adoption'), BARM: t('Bar mitzvah'), BASM: t('Bat mitzvah'), GRAD: t('Graduation'), RETI: t('Retirement'), EMIG: t('Emigration'),
-    IMMI: t('Immigration'), NATU: t('Naturalization'), CENS: t('Census'), RESI: t('Residence'), ORDN: t('Ordination'), PROB: t('Probate'),
-    WILL: t('Will'), _MILT: t('Military service'), _MILI: t('Military service'),
-    CHRA: t('Adult christening'), BLES: t('Blessing'), TITL: t('Title'), NATI: t('Nationality'), DSCR: t('Physical description'),
-    PROP: t('Property'), ENGA: t('Engagement'), MARB: t('Marriage banns'), MARC: t('Marriage contract'), MARL: t('Marriage license'),
-    MARS: t('Marriage settlement'), DIVF: t('Divorce filed'),
-    BAPL: t('Baptism (LDS)'), CONL: t('Confirmation (LDS)'), INIL: t('Initiatory (LDS)'), ENDL: t('Endowment (LDS)'),
-    SLGC: t('Sealing to parents (LDS)'), SLGS: t('Sealing to spouse (LDS)'), _TEMP: t('Temple'), _STAT: t('Status'),
-    BIRT: t('Birth'), DEAT: t('Death'), MARR: t('Marriage'),
-  });
   // photos named in the GEDCOM: from the archive, or from a folder the user picks
   // a .zip/.gdz: only its list of files is read; the photos are taken out one by one later
   let gedZip: { file: File; entries: ZipEntry[] } | null = null;

@@ -153,6 +153,7 @@ Lista generowana przez `npm run docs` z pierwszego komentarza w każdym pliku. N
 | `credits.ts` | Author, licence and the components MyRoots is built with (shown in "About"). |
 | `errorlog.ts` | Safety net for errors no view handled: the person always gets a message, and |
 | `errors.ts` | The browser has no more room for the data of this site. |
+| `eventtypes.ts` | Standard GEDCOM event and attribute types under their names in the user's |
 | `exif.ts` | GPS position from the EXIF data of a JPEG photo (taken with a phone at the grave). |
 | `faces.ts` | Finding the eyes on a photo, on the device (no network): a small face |
 | `familygraph.ts` | Layout of the whole family on one board (the plugin's "whole graph"): |
@@ -168,6 +169,7 @@ Lista generowana przez `npm run docs` z pierwszego komentarza w każdym pliku. N
 | `migrations.ts` | Moves of the family between places: from a parent's place of birth to the |
 | `nav.ts` | Navigation of the app and of the read-only family website. |
 | `pdf.ts` | A one-page PDF of an SVG at an exact paper size. The picture is drawn in |
+| `peoplefilter.ts` | Advanced filter of the people list: conditions on standard fields, life |
 | `photodate.ts` | When was a photo taken? From the people marked on it: everyone was already |
 | `poster.ts` | Geometry of the printable posters: a fan of ancestors and a tree of |
 | `print.ts` | Printing: the desktop app opens the system print dialog through Tauri |

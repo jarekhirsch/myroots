@@ -28,7 +28,7 @@ Wszystkie rekordy mają `#[serde(default)]`: brakujące pola wczytują się z wa
 
 ## Ustawienia (`Settings`)
 
-`tree_name`, `max_age` (domniemana śmierć), `privacy`, `map_external` (mapa, domyślnie wyłączona), `weather_off`, `updates_off` (aktualizacje programu na komputer), `appearance`, `custom_schema` (pola własne), `clans`, `sort_order`, `people_per_page`, `tree_start_mode`/`tree_start_person`, `merge_dismissed`, `notifications`, `suggestions`, `site`, `history`, `language`, `sources_mode`. Typ w TypeScript: `Settings` w `src/lib/types.ts` (trzymaj oba w zgodzie).
+`tree_name`, `max_age` (domniemana śmierć), `privacy`, `map_external` (mapa, domyślnie wyłączona), `weather_off`, `updates_off` (aktualizacje programu na komputer), `appearance`, `custom_schema` (pola własne), `clans`, `sort_order`, `people_per_page`, `tree_start_mode`/`tree_start_person`, `merge_dismissed`, `notifications`, `suggestions`, `site`, `history`, `language`, `sources_mode`, `people_filters` (zapisane filtry listy osób: `PeopleFilter` z szybkimi filtrami i warunkami `FilterRule`; czyszczone w `settings.get` dla gościa i przy eksporcie strony rodzinnej). Typ w TypeScript: `Settings` w `src/lib/types.ts` (trzymaj oba w zgodzie).
 
 ## Wygląd (`Appearance`)
 

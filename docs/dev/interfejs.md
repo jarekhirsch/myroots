@@ -41,6 +41,16 @@ Biblioteka `family-chart` rysuje karty (`cardHtml`); po każdym `updateTree` wyw
 
 `search(list, klucz, tekst, zapytanie, limit, filtr)` z `text.ts` normalizuje tekst każdej pozycji raz na listę (pamięć w `WeakMap` po tablicy) i kończy po `limit` wynikach. Używają go lista osób, `PersonPicker`, `QuickSearch`, zdarzenia, groby. Nowa wyszukiwarka: używaj `search`/`haystack`, nie `norm()` w pętli przy każdym klawiszu.
 
+## Zaawansowany filtr osób (`peoplefilter.ts`)
+
+- Tylko dla redaktorów. Warunki `pole / operator / wartość` (`FilterRule`), łączone przez „i” albo „lub”. Pola: wszystkie tekstowe pola osoby (`query::PERSON_FILTER_FIELDS`, także biografia, notatki i informacje niepotwierdzone), nazwy zdarzeń (`event`), rody (`clans`), zdjęcie profilowe (`photo`) i pola własne (`custom:<grupa>/<pole>`).
+- Warunki sprawdza silnik (`people.filter`, odpowiada listą id), chwilę po ostatnim klawiszu i ponownie po każdej zmianie danych. Porównanie bez znaczników HTML, wielkości liter i akcentów. Nieznane pole albo operator nie pasuje do nikogo, więc błąd nigdy nie pokaże wszystkich.
+- Zapisane filtry są w `settings.people_filters` (razem z szybkimi filtrami), więc przechodzą z kopią `.myroots` i są wspólne dla redaktorów na serwerze.
+
+## Typy zdarzeń (`eventtypes.ts`)
+
+`EVENT_NAMES()` to jedna mapa znacznik GEDCOM → nazwa w języku aplikacji, używana przy imporcie i eksporcie GEDCOM. Pole „Nazwa zdarzenia” w `PersonEdit` podpowiada te nazwy (`eventSuggestions`) i nazwy już użyte w drzewie (`events.names`); wolny tekst zostaje.
+
 ## Tłumaczenia
 
 - Teksty w kodzie po angielsku: `t('…')`, `tn('%d osoba', '%d osoby', n)`, `tx('kontekst', '…')`.

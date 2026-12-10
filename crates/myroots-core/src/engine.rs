@@ -34,7 +34,7 @@ fn ok<T: serde::Serialize>(v: T) -> Result<Value> {
 }
 
 const READ_ONLY: &[&str] = &[
-    "app.info", "overview", "settings.get", "people.summaries", "person.profile", "person.history", "pets.list", "pet.get",
+    "app.info", "overview", "settings.get", "people.summaries", "people.filter", "events.names", "person.profile", "person.history", "pets.list", "pet.get",
     "sources.list", "source.get", "media.list", "media.get", "graves.list", "clans.list", "places.list", "tree.data", "lifeline", "map.data", "stats",
     "anniversaries", "events.list", "gallery", "kinship", "book.build", "suggestion.encode",
 ];
@@ -110,6 +110,7 @@ impl Engine {
                 let mut s = db.settings.clone();
                 if viewer {
                     s.merge_dismissed.clear();
+                    s.people_filters.clear();
                 }
                 ok(s)
             }
@@ -158,6 +159,15 @@ impl Engine {
                 } else {
                     ok(query::summaries(db, ctx))
                 }
+            }
+            // ids of the people meeting the conditions of the advanced filter; editors only
+            "people.filter" => {
+                if viewer {
+                    return Err(Error::new("private", "private content"));
+                }
+                let rules: Vec<FilterRule> = p(params.get("rules").unwrap_or(&json!([])))?;
+                let any = params.get("any").and_then(|v| v.as_bool()).unwrap_or(false);
+                ok(query::filter_people(db, &rules, any))
             }
             "person.profile" => {
                 let id = id_param(&params, "id")?;
@@ -339,6 +349,13 @@ impl Engine {
                 let id = id_param(&params, "id")?;
                 db.del_pet(id).ok_or_else(|| Error::not_found("pet", id))?;
                 ok(json!({"ok": true}))
+            }
+            // names of the life events used in the tree, most used first (suggestions)
+            "events.names" => {
+                if viewer {
+                    return Err(Error::new("private", "private content"));
+                }
+                ok(query::event_names(db))
             }
             "sources.list" => ok(query::sources(db, ctx)),
             // id and title of every source (pickers; sources.list is heavy in big trees)
@@ -697,6 +714,44 @@ mod tests {
         assert!(prof["person"]["recordings"].as_array().unwrap().is_empty());
         let unused = e.call("media.unused", json!({}), &c).unwrap();
         assert!(!unused.as_array().unwrap().iter().any(|v| v.as_u64() == Some(media[1])));
+    }
+
+    #[test]
+    fn people_filters() {
+        let c = Ctx::new(1, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+        let mut e = Engine::new(Database::new(0), "3.0.0");
+        let id = e
+            .call(
+                "person.create",
+                json!({"person": {"first_name": "Jan", "education": " Politechnika ", "custom": {"g1": {"f1": "In progress", "f2": ""}},
+                       "events": [{"name": "Census"}, {"name": "census"}, {"name": "Graduation"}]}}),
+                &c,
+            )
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        e.call("person.create", json!({"person": {"first_name": "Anna"}}), &c).unwrap();
+        let mut ids = |rules: Value, any: bool| e.call("people.filter", json!({ "rules": rules, "any": any }), &c).unwrap();
+        assert_eq!(ids(json!([{"field": "education", "op": "is", "value": "politechnika"}]), false), json!([id]));
+        assert_eq!(ids(json!([{"field": "custom:g1/f1", "op": "contains", "value": "progress"}]), false), json!([id]));
+        assert_eq!(ids(json!([{"field": "custom:g1/f1", "op": "empty"}]), false).as_array().unwrap().len(), 1); // Anna
+        assert_eq!(ids(json!([{"field": "event", "op": "is", "value": "Census"}, {"field": "first_name", "op": "is", "value": "Anna"}]), true).as_array().unwrap().len(), 2);
+        assert!(ids(json!([{"field": "password", "op": "not_empty"}]), false).as_array().unwrap().is_empty());
+        let names = e.call("events.names", json!({}), &c).unwrap();
+        assert_eq!(names, json!(["Census", "Graduation"]));
+        let mut s = e.call("settings.get", json!({}), &c).unwrap();
+        s["people_filters"] = json!([
+            {"name": " To do ", "any": true, "rules": [{"field": "custom:g1/f1", "op": "empty"}, {"field": "", "op": "is"}]},
+            {"name": "", "rules": []}
+        ]);
+        let r = e.call("settings.save", json!({ "settings": s }), &c).unwrap();
+        assert_eq!(r["people_filters"].as_array().unwrap().len(), 1);
+        assert_eq!(r["people_filters"][0]["name"], "To do");
+        assert_eq!(r["people_filters"][0]["rules"].as_array().unwrap().len(), 1);
+        e.viewer = true;
+        assert!(e.call("settings.get", json!({}), &c).unwrap()["people_filters"].as_array().unwrap().is_empty());
+        assert_eq!(e.call("people.filter", json!({}), &c).unwrap_err().code, "private");
+        assert_eq!(e.call("events.names", json!({}), &c).unwrap_err().code, "private");
     }
 }
 

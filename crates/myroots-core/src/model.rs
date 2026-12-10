@@ -811,6 +811,32 @@ pub struct HistorySettings {
     pub own: Vec<HistoryEvent>,
 }
 
+/// One condition of a saved people filter: a field (standard key like
+/// "occupation", or "custom:<group>/<field>"), an operator ("is", "is_not",
+/// "contains", "empty", "not_empty") and a value.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct FilterRule {
+    pub field: String,
+    pub op: String,
+    pub value: String,
+}
+
+/// A saved filter of the people list: the quick filters and the conditions.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct PeopleFilter {
+    pub name: String,
+    pub q: String,
+    pub clan: String,
+    pub gender: String,
+    pub life: String,
+    pub status: String,
+    /// true: a person matching any condition; false: all of them.
+    pub any: bool,
+    pub rules: Vec<FilterRule>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -848,6 +874,8 @@ pub struct Settings {
     /// fact, the default; "" means the same) or "general" (one list per
     /// person with ticks of the facts each source confirms).
     pub sources_mode: String,
+    /// Saved filters of the people list (editors only, never on the website).
+    pub people_filters: Vec<PeopleFilter>,
 }
 
 impl Default for Settings {
@@ -873,6 +901,7 @@ impl Default for Settings {
             history: HistorySettings::default(),
             language: String::new(),
             sources_mode: String::new(),
+            people_filters: Vec::new(),
         }
     }
 }

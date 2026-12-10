@@ -1,0 +1,28 @@
+# Advanced filter of the people list, event type suggestions, historical background
+"Standard fields" ‖ Pola standardowe ‖ Standardfelder ‖ Champs standard ‖ Campos estándar ‖ Campi standard ‖ Campos padrão ‖ Standaardvelden ‖ Standardfält ‖ Vakiokentät ‖ Standardfelter ‖ שדות רגילים
+"is empty" ‖ jest puste ‖ ist leer ‖ est vide ‖ está vacío ‖ è vuoto ‖ está vazio ‖ is leeg ‖ är tomt ‖ on tyhjä ‖ er tomt ‖ ריק
+"is not empty" ‖ nie jest puste ‖ ist nicht leer ‖ n’est pas vide ‖ no está vacío ‖ non è vuoto ‖ não está vazio ‖ is niet leeg ‖ är inte tomt ‖ ei ole tyhjä ‖ er ikke tomt ‖ אינו ריק
+"is set" ‖ jest ‖ vorhanden ‖ présente ‖ existe ‖ presente ‖ existe ‖ aanwezig ‖ finns ‖ on ‖ findes ‖ קיים
+"is missing" ‖ brak ‖ fehlt ‖ manquante ‖ falta ‖ mancante ‖ em falta ‖ ontbreekt ‖ saknas ‖ puuttuu ‖ mangler ‖ חסר
+"before the year" ‖ przed rokiem ‖ vor dem Jahr ‖ avant l’année ‖ antes del año ‖ prima dell’anno ‖ antes do ano ‖ vóór het jaar ‖ före året ‖ ennen vuotta ‖ før året ‖ לפני השנה
+"after the year" ‖ po roku ‖ nach dem Jahr ‖ après l’année ‖ después del año ‖ dopo l’anno ‖ depois do ano ‖ na het jaar ‖ efter året ‖ vuoden jälkeen ‖ efter året ‖ אחרי השנה
+"contains" ‖ zawiera ‖ enthält ‖ contient ‖ contiene ‖ contiene ‖ contém ‖ bevat ‖ innehåller ‖ sisältää ‖ indeholder ‖ מכיל
+"is" ‖ to ‖ ist ‖ est ‖ es ‖ è ‖ é ‖ is ‖ är ‖ on ‖ er ‖ הוא
+"is not" ‖ to nie ‖ ist nicht ‖ n’est pas ‖ no es ‖ non è ‖ não é ‖ is niet ‖ är inte ‖ ei ole ‖ er ikke ‖ אינו
+"Save filter" ‖ Zapisz filtr ‖ Filter speichern ‖ Enregistrer le filtre ‖ Guardar filtro ‖ Salva filtro ‖ Guardar filtro ‖ Filter opslaan ‖ Spara filter ‖ Tallenna suodatin ‖ Gem filter ‖ שמירת מסנן
+"Save filter…" ‖ Zapisz filtr… ‖ Filter speichern… ‖ Enregistrer le filtre… ‖ Guardar filtro… ‖ Salva filtro… ‖ Guardar filtro… ‖ Filter opslaan… ‖ Spara filter… ‖ Tallenna suodatin… ‖ Gem filter… ‖ שמירת מסנן…
+"Name of the filter" ‖ Nazwa filtra ‖ Name des Filters ‖ Nom du filtre ‖ Nombre del filtro ‖ Nome del filtro ‖ Nome do filtro ‖ Naam van het filter ‖ Filtrets namn ‖ Suodattimen nimi ‖ Filterets navn ‖ שם המסנן
+"Filter saved" ‖ Filtr zapisany ‖ Filter gespeichert ‖ Filtre enregistré ‖ Filtro guardado ‖ Filtro salvato ‖ Filtro guardado ‖ Filter opgeslagen ‖ Filtret har sparats ‖ Suodatin tallennettu ‖ Filteret er gemt ‖ המסנן נשמר
+"Delete the saved filter “%s”?" ‖ Usunąć zapisany filtr „%s”? ‖ Gespeicherten Filter „%s“ löschen? ‖ Supprimer le filtre enregistré « %s » ? ‖ ¿Eliminar el filtro guardado «%s»? ‖ Eliminare il filtro salvato «%s»? ‖ Eliminar o filtro guardado «%s»? ‖ Opgeslagen filter ‘%s’ verwijderen? ‖ Ta bort det sparade filtret ”%s”? ‖ Poistetaanko tallennettu suodatin ”%s”? ‖ Slet det gemte filter “%s”? ‖ למחוק את המסנן השמור „%s”?
+"Saved filters" ‖ Zapisane filtry ‖ Gespeicherte Filter ‖ Filtres enregistrés ‖ Filtros guardados ‖ Filtri salvati ‖ Filtros guardados ‖ Opgeslagen filters ‖ Sparade filter ‖ Tallennetut suodattimet ‖ Gemte filtre ‖ מסננים שמורים
+"More filters" ‖ Więcej filtrów ‖ Weitere Filter ‖ Plus de filtres ‖ Más filtros ‖ Altri filtri ‖ Mais filtros ‖ Meer filters ‖ Fler filter ‖ Lisää suodattimia ‖ Flere filtre ‖ מסננים נוספים
+"Match" ‖ Dopasowanie ‖ Übereinstimmung ‖ Correspondance ‖ Coincidencia ‖ Corrispondenza ‖ Correspondência ‖ Overeenkomst ‖ Matchning ‖ Täsmäys ‖ Match ‖ התאמה
+"All conditions must match" ‖ Spełnione wszystkie warunki ‖ Alle Bedingungen müssen zutreffen ‖ Toutes les conditions doivent correspondre ‖ Deben cumplirse todas las condiciones ‖ Devono valere tutte le condizioni ‖ Todas as condições têm de corresponder ‖ Alle voorwaarden moeten kloppen ‖ Alla villkor måste uppfyllas ‖ Kaikkien ehtojen on täytyttävä ‖ Alle betingelser skal være opfyldt ‖ כל התנאים חייבים להתקיים
+"Any condition may match" ‖ Spełniony dowolny warunek ‖ Eine Bedingung genügt ‖ Une condition suffit ‖ Basta con una condición ‖ Basta una condizione ‖ Basta uma condição ‖ Eén voorwaarde is genoeg ‖ Ett villkor räcker ‖ Yksi ehto riittää ‖ Én betingelse er nok ‖ די בתנאי אחד
+"Condition" ‖ Warunek ‖ Bedingung ‖ Condition ‖ Condición ‖ Condizione ‖ Condição ‖ Voorwaarde ‖ Villkor ‖ Ehto ‖ Betingelse ‖ תנאי
+"Value" ‖ Wartość ‖ Wert ‖ Valeur ‖ Valor ‖ Valore ‖ Valor ‖ Waarde ‖ Värde ‖ Arvo ‖ Værdi ‖ ערך
+"Choose…" ‖ Wybierz… ‖ Auswählen… ‖ Choisir… ‖ Elegir… ‖ Scegli… ‖ Escolher… ‖ Kiezen… ‖ Välj… ‖ Valitse… ‖ Vælg… ‖ בחירה…
+"Add condition" ‖ Dodaj warunek ‖ Bedingung hinzufügen ‖ Ajouter une condition ‖ Añadir condición ‖ Aggiungi condizione ‖ Adicionar condição ‖ Voorwaarde toevoegen ‖ Lägg till villkor ‖ Lisää ehto ‖ Tilføj betingelse ‖ הוספת תנאי
+"Delete saved filter" ‖ Usuń zapisany filtr ‖ Gespeicherten Filter löschen ‖ Supprimer le filtre enregistré ‖ Eliminar filtro guardado ‖ Elimina filtro salvato ‖ Eliminar filtro guardado ‖ Opgeslagen filter verwijderen ‖ Ta bort sparat filter ‖ Poista tallennettu suodatin ‖ Slet gemt filter ‖ מחיקת מסנן שמור
+"Choose or type a name" ‖ Wybierz albo wpisz nazwę ‖ Auswählen oder Namen eingeben ‖ Choisir ou saisir un nom ‖ Elige o escribe un nombre ‖ Scegli o scrivi un nome ‖ Escolha ou escreva um nome ‖ Kies of typ een naam ‖ Välj eller skriv ett namn ‖ Valitse tai kirjoita nimi ‖ Vælg eller skriv et navn ‖ בחרו או הקלידו שם
+"Turn all off" ‖ Wyłącz wszystkie ‖ Alle ausschalten ‖ Tout désactiver ‖ Desactivar todos ‖ Disattiva tutti ‖ Desativar todos ‖ Alles uitzetten ‖ Stäng av alla ‖ Poista kaikki käytöstä ‖ Slå alle fra ‖ כבה הכל

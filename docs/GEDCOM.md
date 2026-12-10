@@ -39,7 +39,7 @@ Ocena: „tak” to pełna obsługa, „część.” to obsługa z uproszczeniem
 | `OCCU`, `EDUC`, `RELI` | tak | tak | Kilka `OCCU` łączy się w jedno pole. |
 | `TITL`, `NATI`, `DSCR`, `PROP` | tak | tak | Jako wydarzenia z treścią; eksport przywraca znacznik. |
 | Zdarzenia: `BAPM`, `CHR`, `CHRA`, `CONF`, `FCOM`, `BLES`, `ADOP`, `BARM`, `BASM`, `GRAD`, `RETI`, `EMIG`, `IMMI`, `NATU`, `CENS`, `RESI`, `ORDN`, `PROB`, `WILL`, `_MILT`, `_MILI` | tak | tak | Nazwy przetłumaczone na język aplikacji; przy eksporcie nazwa wraca do znacznika. |
-| `EVEN` / `FACT` z `TYPE` | tak | tak | Własne zdarzenia (np. „Służba wojskowa”). |
+| `EVEN` / `FACT` z `TYPE` | tak | tak | Własne zdarzenia (np. „Służba wojskowa”). Pole nazwy zdarzenia podpowiada standardowe typy; nazwa spoza listy idzie do eksportu jako `EVEN` + `TYPE`. |
 | `NOTE` (w tekście i wspólne `@N1@`) | tak | tak | Biografia; notatki MyRoots mają `_TYPE notes`, niepotwierdzone informacje `_TYPE research` (inne programy widzą je jako zwykłe notatki). |
 | `RESI` bez daty, z `ADDR`/`PLAC` | tak | tak | Pole „Adres” osoby (pierwszy taki `RESI`); `RESI` z datą zostaje zdarzeniem „Zamieszkanie”. Cytowanie jako fakt `residence`. |
 | `FAMC` z `PEDI` (adopted, foster, birth) | tak | tak | Relacja rodzica: biologiczna, adopcyjna, zastępcza, przybrana. |

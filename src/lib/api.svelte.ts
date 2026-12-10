@@ -13,7 +13,7 @@ export const app = $state({
 // Methods that only read: every other call bumps app.version (views reload).
 // A new read-only engine method must be added here, or opening a view that
 // uses it would reload all views in a loop.
-const READ = /^(app\.info|overview|settings\.get|people\.summaries|person\.(profile|edit|history)|pets\.list|pet\.get|sources\.(list|brief)|source\.get|media\.(list|unused|get|faces)|graves\.(list|cemeteries)|clans\.list|places\.(list|missing|weather)|tree\.data|lifeline|map\.data|stats|anniversaries|events\.list|gallery|kinship|health\.(issues|completeness|count)|merge\.(suggestions|compare)|book\.build|suggestions\.list|suggestion\.encode|gedcom\.export|wp\.pending)$/;
+const READ = /^(app\.info|overview|settings\.get|people\.(summaries|filter)|person\.(profile|edit|history)|pets\.list|pet\.get|sources\.(list|brief)|source\.get|media\.(list|unused|get|faces)|graves\.(list|cemeteries)|clans\.list|places\.(list|missing|weather)|tree\.data|lifeline|map\.data|stats|anniversaries|events\.(list|names)|gallery|kinship|health\.(issues|completeness|count)|merge\.(suggestions|compare)|book\.build|suggestions\.list|suggestion\.encode|gedcom\.export|wp\.pending)$/;
 
 // Diagnostics: localStorage.setItem('myroots-debug', '1') logs how long every engine call takes.
 let debugCalls = false;

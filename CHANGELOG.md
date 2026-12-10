@@ -1,5 +1,17 @@
 # Zmiany
 
+## 3.3.0 (w przygotowaniu)
+
+**Lista osób**
+- Więcej filtrów: warunki na polach standardowych (np. zawód, miejsce urodzenia, wykształcenie, notatki, zdjęcie profilowe), na zdarzeniach z życia (np. „ma zdarzenie Spis ludności”) i na polach własnych. Warunki „zawiera”, „to”, „to nie”, „jest puste”, „nie jest puste”, a przy datach „przed rokiem” i „po roku”. Można je łączyć: muszą być spełnione wszystkie albo wystarczy dowolny.
+- Zapisane filtry: często używany zestaw (np. pole własne „Stan badań” równe „Brak źródeł”) zapisuje się pod nazwą i wybiera jednym kliknięciem. Filtry zostają w kopii `.myroots` i są wspólne dla redaktorów na serwerze; nie trafiają na stronę rodzinną.
+
+**Zdarzenia**
+- Pole „Nazwa zdarzenia” podpowiada standardowe typy zdarzeń GEDCOM (chrzest, spis ludności, emigracja, służba wojskowa i inne) oraz nazwy już użyte w drzewie. Nadal można wpisać dowolną nazwę. Typy standardowe trafiają do eksportu GEDCOM z właściwym znacznikiem, a własne jako `EVEN` z `TYPE`.
+
+**Tło historyczne**
+- Ustawienia, „Tło historyczne”: przycisk „Wyłącz wszystkie” dla wbudowanych wydarzeń z historii Polski (obok „Włącz wszystkie”). Przydaje się przy badaniu rodzin z innych krajów.
+
 ## 3.2.1 (2026-12-10)
 
 Wydanie poprawek: bezpieczeństwo, prywatność i ochrona danych.

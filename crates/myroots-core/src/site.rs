@@ -198,6 +198,7 @@ pub fn public_db(db: &Database, ctx: &Ctx) -> Database {
     }
     let mut s = db.settings.clone();
     s.merge_dismissed.clear();
+    s.people_filters.clear();
     s.notifications = NotificationSettings::default();
     // the key of the password protection never goes to the website
     s.site.lock = SiteLock::default();

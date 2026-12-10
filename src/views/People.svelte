@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, summaries, call } from '../lib/api.svelte';
+  import { app, summaries, call, callShared, refreshInfo } from '../lib/api.svelte';
   import { useLoad } from '../lib/load.svelte';
   import { route } from '../lib/router.svelte';
   import { t, tx, tn, locale } from '../lib/i18n/index.svelte';
@@ -8,7 +8,15 @@
   import Avatar from '../lib/components/Avatar.svelte';
   import UserPlus from '../lib/icons/UserPlus.svelte';
   import FamilyTimeline from '../lib/components/FamilyTimeline.svelte';
-  import type { Summary, ClanInfo } from '../lib/types';
+  import { toast, confirmDialog, promptDialog } from '../lib/ui.svelte';
+  import { errorText } from '../lib/errors';
+  import { filterFields, operators, needsValue, forEngine } from '../lib/peoplefilter';
+  import { eventSuggestions } from '../lib/eventtypes';
+  import Plus from '../lib/icons/Plus.svelte';
+  import X from '../lib/icons/X.svelte';
+  import CaretDown from '../lib/icons/CaretDown.svelte';
+  import CaretUp from '../lib/icons/CaretUp.svelte';
+  import type { Summary, ClanInfo, FilterRule, PeopleFilter } from '../lib/types';
 
   const viewer = $derived(!!app.info?.viewer);
   const people = useLoad(() => summaries());
@@ -19,6 +27,90 @@
   let gender = $state('');
   let life = $state('');
   let status = $state('');
+  // advanced filter (editors): conditions on standard and custom fields
+  let rules = $state<FilterRule[]>([]);
+  let any = $state(false);
+  let advOpen = $state(false);
+  let savedName = $state('');
+  /** People meeting the conditions, from the engine (null: no conditions). */
+  let picked = $state.raw<Set<number> | null>(null);
+  let eventNames = $state.raw<string[]>([]);
+  const fields = $derived(filterFields(app.settings?.custom_schema || []));
+  const saved = $derived(app.settings?.people_filters || []);
+  const activeRules = $derived(viewer ? [] : forEngine(rules, fields));
+  // the engine tests the conditions (all fields, also notes and events); asked
+  // again after every change of the tree, a moment after the last keystroke
+  let seq = 0;
+  $effect(() => {
+    const list = activeRules;
+    const anyOf = any;
+    void app.version;
+    const n = ++seq;
+    if (!list.length) {
+      picked = null;
+      return;
+    }
+    const timer = setTimeout(() => {
+      call<number[]>('people.filter', { rules: list, any: anyOf }).then(
+        (ids) => n === seq && (picked = new Set(ids)),
+        (e) => toast(errorText(e), 'error'),
+      );
+    }, 150);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    if (!advOpen || viewer) return;
+    void app.version;
+    callShared<string[]>('events.names').then((v) => (eventNames = eventSuggestions(v)), () => {});
+  });
+  function addRule() {
+    const f = fields.find((x) => x.key === 'occupation') || fields[0];
+    rules = [...rules, { field: f.key, op: operators(f.kind)[0][0], value: '' }];
+  }
+  function setField(i: number, key: string) {
+    const f = fields.find((x) => x.key === key);
+    const ops = operators(f?.kind || 'text');
+    const r = rules[i];
+    rules[i] = { field: key, op: ops.some((o) => o[0] === r.op) ? r.op : ops[0][0], value: f?.kind === 'choice' && !f.options?.includes(r.value) ? '' : r.value };
+  }
+  function applySaved(name: string) {
+    const f = saved.find((x) => x.name === name);
+    if (!f) return;
+    q = f.q;
+    clan = f.clan;
+    gender = f.gender;
+    life = f.life;
+    status = f.status;
+    any = f.any;
+    rules = f.rules.map((r) => ({ ...r }));
+    advOpen = !!rules.length;
+    savedName = f.name;
+  }
+  async function storeFilters(list: PeopleFilter[]) {
+    await call('settings.save', { settings: { ...app.settings!, people_filters: list } });
+    await refreshInfo();
+  }
+  async function saveFilter() {
+    const name = (await promptDialog(t('Save filter'), t('Name of the filter'), savedName, t('Save')))?.trim();
+    if (!name) return;
+    const f: PeopleFilter = { name, q, clan, gender, life, status, any, rules: forEngine(rules, fields) };
+    try {
+      await storeFilters([...saved.filter((x) => x.name !== name), f].sort((a, b) => a.name.localeCompare(b.name)));
+      savedName = name;
+      toast(t('Filter saved'));
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  }
+  async function deleteFilter() {
+    if (!savedName || !(await confirmDialog(t('Delete the saved filter “%s”?', savedName), '', t('Delete'), true))) return;
+    try {
+      await storeFilters(saved.filter((x) => x.name !== savedName));
+      savedName = '';
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  }
   let sort = $state(app.settings?.sort_order || 'name_asc');
   let page = $state(1);
   type View = 'timeline' | 'grid' | 'list';
@@ -48,6 +140,7 @@
     if (gender) list = list.filter((p) => (gender === 'U' ? p.gender !== 'M' && p.gender !== 'F' : p.gender === gender));
     if (life) list = list.filter((p) => (life === 'living' ? p.living : !p.living));
     if (status) list = list.filter((p) => p.status === status);
+    if (picked) list = list.filter((p) => picked!.has(p.id));
     const by = (p: Summary) => year(p.birth_date) ?? 99999;
     const surname = (a: Summary, b: Summary) => coll.compare(a.last_name || a.name, b.last_name || b.name) || coll.compare(a.first_name, b.first_name);
     const sorters: Record<string, (a: Summary, b: Summary) => number> = {
@@ -67,16 +160,19 @@
     void gender;
     void life;
     void status;
+    void picked;
     void sort;
     page = 1;
   });
 
   const pages = $derived(Math.max(1, Math.ceil(filtered.length / per)));
   const shown = $derived(filtered.slice((page - 1) * per, page * per));
-  const active = $derived(!!(q || clan || gender || life || status));
+  const active = $derived(!!(q || clan || gender || life || status || activeRules.length));
 
   function clear() {
-    q = clan = gender = life = status = '';
+    q = clan = gender = life = status = savedName = '';
+    rules = [];
+    any = false;
   }
 
   function dates(p: Summary) {
@@ -138,8 +234,67 @@
       <option value="birth_desc">{t('Youngest first')}</option>
       <option value="newest">{t('Recently edited')}</option>
     </select>{/if}
+    {#if !viewer}
+      {#if saved.length}
+        <select value={savedName} onchange={(e) => applySaved(e.currentTarget.value)} aria-label={t('Saved filters')}>
+          <option value="" disabled>{t('Saved filters')}</option>
+          {#each saved as f (f.name)}<option value={f.name}>{f.name}</option>{/each}
+        </select>
+      {/if}
+      <button class="btn ghost sm more" aria-expanded={advOpen} onclick={() => (advOpen = !advOpen, advOpen && !rules.length && addRule())}>
+        {t('More filters')}{#if activeRules.length}<span class="count">{activeRules.length}</span>{/if}
+        {#if advOpen}<CaretUp size={14} />{:else}<CaretDown size={14} />{/if}
+      </button>
+    {/if}
     {#if active}<button class="btn ghost sm" onclick={clear}>{t('Clear filters')}</button>{/if}
   </div>
+
+  {#if advOpen && !viewer}
+    <section class="panel adv" aria-label={t('More filters')}>
+      {#if rules.length > 1}
+        <label class="match">
+          <select bind:value={any} aria-label={t('Match')}>
+            <option value={false}>{t('All conditions must match')}</option>
+            <option value={true}>{t('Any condition may match')}</option>
+          </select>
+        </label>
+      {/if}
+      {#each rules as r, i (i)}
+        {@const f = fields.find((x) => x.key === r.field)}
+        <div class="rule">
+          <select value={r.field} onchange={(e) => setField(i, e.currentTarget.value)} aria-label={t('Field')}>
+            {#each [...new Set(fields.map((x) => x.group))] as g}
+              <optgroup label={g}>
+                {#each fields.filter((x) => x.group === g) as x (x.key)}<option value={x.key}>{x.label}</option>{/each}
+              </optgroup>
+            {/each}
+          </select>
+          <select bind:value={r.op} aria-label={t('Condition')}>
+            {#each operators(f?.kind || 'text') as [op, label]}<option value={op}>{label}</option>{/each}
+          </select>
+          {#if needsValue(r.op)}
+            {#if f?.kind === 'choice'}
+              <select bind:value={r.value} aria-label={t('Value')}>
+                <option value="">{t('Choose…')}</option>
+                {#each f.options || [] as o}<option value={o}>{o}</option>{/each}
+              </select>
+            {:else if f?.suggest}
+              <input type="text" bind:value={r.value} list="pf-events" placeholder={t('Value')} aria-label={t('Value')} />
+            {:else}
+              <input type="text" inputmode={r.op === 'before' || r.op === 'after' ? 'numeric' : 'text'} bind:value={r.value} placeholder={r.op === 'before' || r.op === 'after' ? '1900' : t('Value')} aria-label={t('Value')} />
+            {/if}
+          {/if}
+          <button class="btn ghost icon sm" onclick={() => (rules = rules.filter((_, k) => k !== i))} aria-label={t('Remove')} title={t('Remove')}><X size={15} /></button>
+        </div>
+      {/each}
+      <datalist id="pf-events">{#each eventNames as n}<option value={n}></option>{/each}</datalist>
+      <div class="adv-btns">
+        <button class="btn sm" onclick={addRule}><Plus size={15} /> {t('Add condition')}</button>
+        {#if active}<button class="btn sm ghost" onclick={saveFilter}>{t('Save filter…')}</button>{/if}
+        {#if savedName && saved.some((x) => x.name === savedName)}<button class="btn sm ghost danger" onclick={deleteFilter}>{t('Delete saved filter')}</button>{/if}
+      </div>
+    </section>
+  {/if}
 
   {#if people.data && !people.data.length}
     <div class="panel empty">
@@ -219,6 +374,53 @@
   }
   .filters select:hover {
     box-shadow: var(--shadow-raised);
+  }
+  .filters .more {
+    min-height: 40px;
+    gap: 6px;
+  }
+  .count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 0.78rem;
+  }
+  .adv {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .adv .rule {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .adv .rule select,
+  .adv .rule input,
+  .adv .match select {
+    width: auto;
+    flex: 0 1 240px;
+    min-width: 0;
+  }
+  .adv .rule > :nth-child(3):not(.btn) {
+    flex: 1 1 200px;
+  }
+  .adv .match select {
+    flex: 0 1 auto;
+  }
+  .adv .rule .btn {
+    flex: none;
+  }
+  .adv-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .filters .q {
     flex: 1 1 240px;
