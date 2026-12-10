@@ -30,7 +30,7 @@ function myroots3_uninstall_site() {
 			}
 			myroots3_rmdir( $base . '/files-' . $sec . ( $suf === '' ? '' : '-' . $id ) . '-prev' );
 		}
-		foreach ( [ 'myroots3_gen', 'myroots3_changed', 'myroots3_site', 'myroots3_auto_publish', 'myroots3_inbox', 'myroots3_weather_decided', 'myroots3_restore' ] as $o ) {
+		foreach ( [ 'myroots3_gen', 'myroots3_changed', 'myroots3_site', 'myroots3_auto_publish', 'myroots3_inbox', 'myroots3_weather_decided', 'myroots3_restore', 'myroots3_editing', 'myroots3_id_counter' ] as $o ) {
 			$opts[] = $o . $suf;
 		}
 	}

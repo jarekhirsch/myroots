@@ -273,6 +273,13 @@ final class MR_Store
         return is_array($r) ? $r : null;
     }
 
+    /** The highest record number of the open tree. */
+    public static function max_id(): int
+    {
+        $t = self::table();
+        return (int) MR_Db::pdo()->query("SELECT MAX(rid) FROM \"$t\"")->fetchColumn();
+    }
+
     /** Applies a change set of the engine: [{kind, id, json}], json === null deletes. */
     public static function apply(array $records, array $deleted_media): int
     {

@@ -53,6 +53,12 @@ class MyRoots_Store {
 		}
 	}
 
+	/** The highest record number of the open tree. */
+	public static function max_id(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(rid) FROM %i', self::table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- own table of the tree.
+	}
+
 	/** Removes the table and the folders of a tree. */
 	public static function drop_tree( string $tree ): void {
 		global $wpdb;

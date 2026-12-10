@@ -40,6 +40,8 @@ final class MR_Api
                 mr_json(['saved' => MR_Store::apply((array) ($b['records'] ?? []), array_map('intval', (array) ($b['deleted_media'] ?? [])))]);
             case $route === 'reset' && $m === 'POST':
                 mr_json(['gen' => MR_Store::reset()]);
+            case $route === 'editing' && $m === 'POST':
+                mr_json(self::editing((string) (mr_body_json()['session'] ?? '')));
             case $route === 'reset/done' && $m === 'POST':
                 MR_Store::restore_done();
                 mr_json(['ok' => true]);
@@ -116,6 +118,38 @@ final class MR_Api
             'persons' => (int) ($st['persons'] ?? 0),
             'media' => count((array) ($st['sigs'] ?? [])),
         ];
+    }
+
+    /**
+     * Who else edits this tree now (the editor says it is open every minute).
+     * An editor that joins while others work gets a range of record numbers of
+     * its own (id_floor), so people and photos added at the same time never get
+     * the same number and overwrite each other.
+     */
+    private static function editing(string $sid): array
+    {
+        $sid = preg_replace('/[^A-Za-z0-9]/', '', $sid);
+        if ($sid === '' || strlen($sid) > 40) mr_error('myroots_editing', 'invalid session', 400);
+        $u = MR_Auth::user();
+        $now = time();
+        $all = [];
+        foreach ((array) MR_Trees::get_opt('editing', []) as $k => $e) {
+            if (is_array($e) && (int) ($e['t'] ?? 0) > $now - 150) $all[(string) $k] = $e;
+        }
+        $known = isset($all[$sid]);
+        $others = [];
+        foreach ($all as $k => $e) if ($k !== $sid) $others[] = (string) ($e['name'] ?? '');
+        $all[$sid] = ['name' => (string) ($u['name'] ?: $u['login']), 't' => $now];
+        MR_Trees::update_opt('editing', $all);
+        $floor = 0;
+        if (!$known) {
+            $max = (int) MR_Store::max_id();
+            $next = max((int) MR_Trees::get_opt('id_counter', 0), $max + 1);
+            if ($others) $floor = $next;
+            // the range of this editor ends where the next one that joins will start
+            MR_Trees::update_opt('id_counter', ($others ? $next : $max + 1) + 1000000);
+        }
+        return ['others' => array_values(array_unique(array_filter($others))), 'id_floor' => $floor];
     }
 
     private static function media_post(int $id): void

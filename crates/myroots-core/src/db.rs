@@ -302,6 +302,16 @@ impl Database {
         }
     }
 
+    /// Moves the id counter up to at least `min` (several editors at once: each gets its own range).
+    pub fn raise_next_id(&mut self, min: Id) {
+        if self.meta.next_id >= min {
+            return;
+        }
+        self.meta.next_id = min;
+        let meta = serde_json::to_value(&self.meta).unwrap();
+        self.changes.map.insert((Kind::Meta, 1), Some(meta));
+    }
+
     pub fn next_id(&mut self) -> Id {
         let id = self.meta.next_id.max(1);
         self.meta.next_id = id + 1;

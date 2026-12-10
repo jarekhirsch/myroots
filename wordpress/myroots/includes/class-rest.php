@@ -45,6 +45,7 @@ class MyRoots_Rest {
 		] );
 		register_rest_route( self::NS, '/reset', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'reset' ], 'permission_callback' => $edit ] );
 		register_rest_route( self::NS, '/reset/done', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'reset_done' ], 'permission_callback' => $edit ] );
+		register_rest_route( self::NS, '/editing', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'editing' ], 'permission_callback' => $edit ] );
 		register_rest_route( self::NS, '/media/' . $id, [
 			[ 'methods' => 'GET', 'callback' => [ __CLASS__, 'media_get' ], 'permission_callback' => $edit ],
 			[ 'methods' => 'POST', 'callback' => [ __CLASS__, 'media_post' ], 'permission_callback' => $edit ],
@@ -135,6 +136,39 @@ class MyRoots_Rest {
 
 	public static function reset() {
 		return [ 'gen' => MyRoots_Store::reset() ];
+	}
+
+	/**
+	 * Who else edits this tree now (the editor says it is open every minute).
+	 * An editor that joins while others work gets a range of record numbers of
+	 * its own (id_floor), so people and photos added at the same time never get
+	 * the same number and overwrite each other.
+	 */
+	public static function editing( WP_REST_Request $r ) {
+		$b   = self::body_json( $r );
+		$sid = preg_replace( '/[^A-Za-z0-9]/', '', (string) ( $b['session'] ?? '' ) );
+		if ( '' === $sid || strlen( $sid ) > 40 ) return new WP_Error( 'myroots_editing', 'invalid session', [ 'status' => 400 ] );
+		$now = time();
+		$all = [];
+		foreach ( (array) MyRoots_Trees::get_opt( 'myroots3_editing', [] ) as $k => $e ) {
+			if ( is_array( $e ) && (int) ( $e['t'] ?? 0 ) > $now - 150 ) $all[ (string) $k ] = $e;
+		}
+		$known  = isset( $all[ $sid ] );
+		$others = [];
+		foreach ( $all as $k => $e ) {
+			if ( $k !== $sid ) $others[] = (string) ( $e['name'] ?? '' );
+		}
+		$all[ $sid ] = [ 'name' => wp_get_current_user()->display_name, 't' => $now ];
+		MyRoots_Trees::update_opt( 'myroots3_editing', $all );
+		$floor = 0;
+		if ( ! $known ) {
+			$max  = MyRoots_Store::max_id();
+			$next = max( (int) MyRoots_Trees::get_opt( 'myroots3_id_counter', 0 ), $max + 1 );
+			if ( $others ) $floor = $next;
+			// the range of this editor ends where the next one that joins will start
+			MyRoots_Trees::update_opt( 'myroots3_id_counter', ( $others ? $next : $max + 1 ) + 1000000 );
+		}
+		return [ 'others' => array_values( array_unique( array_filter( $others ) ) ), 'id_floor' => $floor ];
 	}
 
 	public static function reset_done(): array {
