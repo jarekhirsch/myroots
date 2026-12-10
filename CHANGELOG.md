@@ -1,5 +1,37 @@
 # Zmiany
 
+## 3.2.1 (2026-12-10)
+
+Wydanie poprawek: bezpieczeństwo, prywatność i ochrona danych.
+
+**Bezpieczeństwo**
+- MyRoots Server i wtyczka WordPress: publikacja strony rodzinnej przyjmuje tylko zdjęcia, nagrania, PDF-y i plik danych strony. Pliki innego typu (np. skrypty PHP) są odrzucane, a te, które już leżały w folderze strony, znikają przy pierwszym uruchomieniu po aktualizacji. Folder zdjęć dostaje reguły, które nie pozwalają uruchomić w nim żadnego skryptu.
+- Plik danych strony jest sprawdzany przed publikacją; plik z dopisanym kodem zostaje odrzucony.
+- Logowanie: limit prób także na konto (nie tylko na adres IP), takie same czasy odpowiedzi dla istniejącego i nieistniejącego konta, a wylogowanie czyści pamięć przeglądarki.
+- Strony logowania i edytora nie dają się osadzić w cudzej stronie (ochrona przed podstępnym klikaniem).
+- Formularz „Zaproponuj poprawkę” przyjmuje najwyżej 20 propozycji z jednego adresu IP.
+- Adres w mailach i linkach pochodzi z konfiguracji, a nie z nagłówka zapytania (opcjonalne `MR_URL` w config.php).
+- Błąd serwera nie pokazuje już szczegółów technicznych w przeglądarce.
+- Aplikacja na komputer i telefon: zapytania sieciowe nie mogą trafić do adresów w sieci lokalnej, a Android nie przenosi danych drzewa do kopii zapasowej Google.
+- Notatki i biografie: dokładniejsze czyszczenie wklejonego HTML (odnośniki javascript:, atrybuty zdarzeń, obrazy z obcych adresów nie wysyłają informacji o stronie).
+
+**Prywatność**
+- Strona rodzinna: zdjęcia trafiają na stronę bez danych GPS i informacji o aparacie (JPEG, PNG, WebP, GIF). Gdy nie da się ich usunąć, publikowana jest tylko miniatura. Nazwy plików zdjęć nie zdradzają oryginalnych nazw.
+- Strona rodzinna z ukrytymi osobami żyjącymi: oznaczenia na zdjęciach bez powiązanej osoby nie są publikowane, a adres e-mail do propozycji jest zakodowany przed robotami.
+- Strona rodzinna z hasłem: silniejsze szyfrowanie (starsze strony nadal się otwierają), hasło ma co najmniej 10 znaków, a przeglądarka nie przechowuje stron prywatnych w pamięci offline.
+- Eksport GEDCOM: nowa opcja „Ukryj osoby żyjące” (domyślnie włączona). Osoby żyjące mają wtedy tylko imię, nazwisko, płeć i rodziców, a notatki badawcze nie są eksportowane.
+
+**Ochrona danych**
+- Przywracanie kopii zapasowej w MyRoots Server i we wtyczce zachowuje poprzednie drzewo, aż kopia wgra się w całości. Przerwane przywracanie wraca do poprzedniego stanu.
+- Przywracanie kopii w przeglądarce i w aplikacji na komputer nie kasuje drzewa ani zdjęć, jeśli kopia jest uszkodzona.
+- Zapis całego drzewa w aplikacji na komputer odbywa się w jednej transakcji; uszkodzony wpis w bazie nie blokuje otwarcia drzewa (zostaje zapisany do pliku obok).
+- Błąd w silniku aplikacji na komputer nie zostawia drzewa w połowie zapisu.
+- Kilka osób może edytować to samo drzewo w MyRoots Server lub WordPressie naraz: nowe osoby nie dostają już tych samych numerów, a aplikacja pokazuje, kto jeszcze edytuje.
+- Drzewa z brakującymi powiązaniami (np. po imporcie) otwierają się bez błędów; puste odnośniki są usuwane.
+- GEDCOM: pliki z bardzo głębokim zagnieżdżeniem nie zawieszają importu, ostrzeżenie o osobie, która jest własnym przodkiem, daty z niepoprawnym miesiącem lub dniem oraz zakresy FROM/TO odczytywane jak „po” i „przed”.
+- Archiwum: ochrona przed spreparowanymi plikami ZIP, które po rozpakowaniu zajęłyby cały dysk.
+- Wyszukiwanie miejsc na mapie czeka i ponawia, gdy serwis map ogranicza liczbę zapytań.
+
 ## 3.2.0 (2026-11-24)
 
 - MyRoots Server: zdjęcia na publicznej stronie rodzinnej ładują się od razu. Serwer trzyma je obok strony jako zwykłe pliki, które hosting wysyła bez PHP (wcześniej każde zdjęcie czekało w kolejce do PHP).

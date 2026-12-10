@@ -4,7 +4,7 @@ Tags: genealogy, family tree, gedcom, ancestry, family history
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 3.2.0
+Stable tag: 3.2.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -50,6 +50,13 @@ In the WordPress database (table wp_myroots_records) and in wp-content/uploads/m
 Yes, by default it is republished a few seconds after each change. You can turn this off in the app (Family website).
 
 == Changelog ==
+
+= 3.2.1 =
+* Security: publishing the family website accepts only photos, recordings, PDFs and the website data; other files in the website folder are removed after the update.
+* Fix: restoring a backup keeps the previous tree until the backup is fully uploaded.
+* Fix: several editors at once no longer give new people the same numbers.
+* Fix: the family website address cannot take the address of an existing page or a reserved one.
+* Privacy: photos on the family website without GPS and camera data; GEDCOM export can hide living people.
 
 = 3.2.0 =
 * New: the plugin is tested on a real WordPress (6.5 and the newest) before every release.

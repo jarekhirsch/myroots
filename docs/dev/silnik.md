@@ -44,11 +44,12 @@ Zasada: **wszystkie zmiany przez `put_*`/`del_*`**. Kod, który musi zmienić ma
 ## Wszystkie metody
 
 <!-- auto:engine-methods -->
-Metod: 80. „odczyt” = pasuje do `READ` w `src/lib/api.svelte.ts` (nie odświeża widoków). „strona” = dozwolona na stronie rodzinnej (`READ_ONLY` w `engine.rs`).
+Metod: 81. „odczyt” = pasuje do `READ` w `src/lib/api.svelte.ts` (nie odświeża widoków). „strona” = dozwolona na stronie rodzinnej (`READ_ONLY` w `engine.rs`).
 
 | Metoda | Rodzaj | Strona |
 |---|---|---|
 | `app.info` | odczyt | tak |
+| `ids.floor` | **zapis** |  |
 | `overview` | odczyt | tak |
 | `settings.get` | odczyt | tak |
 | `settings.save` | **zapis** |  |

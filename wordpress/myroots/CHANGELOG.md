@@ -1,5 +1,15 @@
 # MyRoots dla WordPressa
 
+## 3.2.1 (2026-12-10)
+
+Wtyczka zawiera aplikację MyRoots 3.2.1 (zmiany: CHANGELOG.md aplikacji).
+
+- Publikacja strony rodzinnej przyjmuje tylko zdjęcia, nagrania, PDF-y i plik danych strony; inne pliki w folderze strony są usuwane po aktualizacji.
+- Przywracanie kopii zachowuje poprzednie drzewo, aż kopia wgra się w całości.
+- Kilku redaktorów naraz: osoby nie dostają tych samych numerów.
+- Adres strony rodzinnej nie może zająć adresu istniejącej strony WordPressa ani adresu zarezerwowanego.
+- Formularz propozycji: najwyżej 20 propozycji z jednego adresu IP.
+
 ## 3.2.0 (2026-11-24)
 
 Wtyczka zawiera aplikację MyRoots 3.2 (zmiany: CHANGELOG.md aplikacji).
