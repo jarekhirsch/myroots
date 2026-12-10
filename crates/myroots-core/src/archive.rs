@@ -80,6 +80,12 @@ pub fn write_vec(db: &Database, media: &mut dyn MediaSource, app: &str, now: i64
 /// Largest file read from an archive (protects against "zip bombs").
 const LIMIT: u64 = 1 << 30;
 
+/// How much one entry may grow when unpacked: photos are stored, JSON packs about 10:1,
+/// so anything far above that is a "zip bomb". Small entries are always allowed.
+fn entry_limit(compressed: u64) -> u64 {
+    compressed.saturating_mul(200).max(64 << 20).min(LIMIT)
+}
+
 /// Reads a whole entry, but not more than `limit` bytes (and does not trust the declared size).
 pub(crate) fn read_limited(f: &mut impl Read, limit: u64) -> Result<Vec<u8>> {
     let mut b = Vec::new();
@@ -95,7 +101,8 @@ pub fn read<R: Read + Seek>(r: R, mut sink: impl FnMut(Id, bool, Vec<u8>) -> Res
     let mut z = ZipArchive::new(r).map_err(|_| Error::new("archive_invalid", "not a MyRoots archive"))?;
     let manifest: Manifest = {
         let mut f = z.by_name("myroots.json").map_err(|_| Error::new("archive_invalid", "missing myroots.json"))?;
-        let s = read_limited(&mut f, LIMIT)?;
+        let lim = entry_limit(f.compressed_size());
+        let s = read_limited(&mut f, lim)?;
         serde_json::from_slice(&s).map_err(|e| Error::new("archive_invalid", e.to_string()))?
     };
     if manifest.format != FORMAT {
@@ -114,7 +121,8 @@ pub fn read<R: Read + Seek>(r: R, mut sink: impl FnMut(Id, bool, Vec<u8>) -> Res
             None => (rest, false),
         };
         let Ok(id) = id.parse::<Id>() else { continue };
-        let b = read_limited(&mut f, LIMIT)?;
+        let lim = entry_limit(f.compressed_size());
+        let b = read_limited(&mut f, lim)?;
         sink(id, thumb, b)?;
     }
     Ok(db)
@@ -131,6 +139,13 @@ mod tests {
     use crate::model::*;
     use crate::ops;
     use chrono::NaiveDate;
+
+    #[test]
+    fn entry_limit_stops_bombs() {
+        assert_eq!(entry_limit(10), 64 << 20);
+        assert_eq!(entry_limit(1 << 20), 200 << 20);
+        assert_eq!(entry_limit(u64::MAX), LIMIT);
+    }
 
     #[test]
     fn roundtrip() {
