@@ -107,7 +107,7 @@ test('install, log in, restore, publish', async ({ page }) => {
   await visitor.close();
 });
 
-test('publishing takes only photos and data, never a script', async ({ page }) => {
+test('publishing takes only photos and data, never a script', async ({ page, request }) => {
   await page.goto(url + 'login');
   await page.fill('input[name=login]', 'admin');
   await page.fill('input[name=pass]', 'secret-pass-1');
@@ -124,8 +124,9 @@ test('publishing takes only photos and data, never a script', async ({ page }) =
   expect((await put('data.js', 'window.MYROOTS_SITE={"records":[]};alert(1);x={};')).ok()).toBe(true);
   const fin = await page.request.post(url + 'api/site/finish', { headers: h, data: { token, sigs: {} } });
   expect(fin.status()).toBe(400);
-  // the server pages are never shown in a frame of another site
-  const login = await page.request.get(url + 'login');
+  // the server pages are never shown in a frame of another site (a visitor without a session)
+  const login = await request.get(url + 'login', { maxRedirects: 0 });
+  expect(login.status()).toBe(200);
   expect(login.headers()['x-frame-options']).toBe('DENY');
 });
 
