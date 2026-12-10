@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../lib/text';
   import { addBaseMap } from '../lib/basemap';
   // Map of family places (births, marriages, deaths, events). OpenStreetMap is opt-in.
   import { app, call, refreshInfo } from '../lib/api.svelte';
@@ -75,9 +76,6 @@
     untrack(() => load());
   });
 
-  function esc(s: string) {
-    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-  }
 
   function evText(e: MapPlace['events'][number]): string {
     const what =

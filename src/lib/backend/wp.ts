@@ -86,6 +86,9 @@ export class WpBackend implements Backend {
     if (!b.cfg.weather_decided) await b.weatherOff().then(() => b.api('POST', 'site/options', { weather_decided: true })).catch(() => {});
     // REST nonces expire after a day: keep a fresh one while the editor is open
     setInterval(() => b.refreshNonce().catch(() => {}), 30 * 60_000);
+    // several editors at once: own record numbers, and a word when someone else edits too
+    await b.editing().catch(() => {});
+    setInterval(() => b.editing().catch(() => {}), 60_000);
     window.addEventListener('beforeunload', (e) => {
       if (b.pending.records.length || b.pending.deleted_media.length || b.busy) {
         e.preventDefault();
@@ -93,6 +96,26 @@ export class WpBackend implements Backend {
       }
     });
     return b;
+  }
+
+  /** This open editor, for the server's list of who edits the tree now. */
+  private session = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+  private othersSeen = '';
+
+  /**
+   * Tells the server this editor is open (every minute). An editor that opens while
+   * others work gets its own range of record numbers; the person is told once who
+   * else is editing, because changes to the same person at the same time overwrite.
+   */
+  private async editing() {
+    const r = await this.api<{ others: string[]; id_floor: number }>('POST', 'editing', { session: this.session });
+    if (r?.id_floor > 0) await this.call('ids.floor', { min: r.id_floor });
+    const names = (r?.others || []).filter(Boolean).sort().join(', ');
+    if (names && names !== this.othersSeen) {
+      const { toast } = await import('../ui.svelte');
+      toast(t('Also editing this tree now: %s. Changes to the same person at the same time can overwrite each other.', names), 'error');
+    }
+    this.othersSeen = names;
   }
 
   /** Publishing or restoring in progress: closing the page would leave it half done. */
@@ -297,13 +320,18 @@ export class WpBackend implements Backend {
     return id;
   }
 
+  /** WordPress needs the nonce in the address of a photo (an <img> sends no header); MyRoots Server does not. */
+  private nonceQuery(): Record<string, string> {
+    return this.cfg.host === 'server' ? {} : { _wpnonce: this.cfg.nonce };
+  }
+
   mediaUrl(id: number, thumb = true): string {
     if (!id) return '';
-    return this.url(`media/${id}`, { t: thumb ? 1 : 0, g: this.cfg.gen, _wpnonce: this.cfg.nonce });
+    return this.url(`media/${id}`, { t: thumb ? 1 : 0, g: this.cfg.gen, ...this.nonceQuery() });
   }
 
   async mediaBytes(id: number, thumb = false): Promise<Uint8Array | null> {
-    const r = await fetch(this.url(`media/${id}`, { t: thumb ? 1 : 0, strict: 1, g: this.cfg.gen, _wpnonce: this.cfg.nonce }), { credentials: 'same-origin' });
+    const r = await fetch(this.url(`media/${id}`, { t: thumb ? 1 : 0, strict: 1, g: this.cfg.gen }), { credentials: 'same-origin', headers: { 'X-WP-Nonce': this.cfg.nonce } });
     if (!r.ok) return null;
     const b = new Uint8Array(await r.arrayBuffer());
     return b.length ? b : null;
@@ -372,6 +400,9 @@ export class WpBackend implements Backend {
     this.schedule();
     await this.flush();
     if (this.pending.records.length) throw new WpError('wp_save', t('Some data could not be saved in WordPress.'));
+    // everything arrived: the tree from before the restore, kept aside until now, can go
+    // (an unfinished restore is undone by the server after two hours)
+    await this.api('POST', 'reset/done').catch(() => {});
   }
 
   /* ------------------------------------------------------------------ */

@@ -4,6 +4,14 @@ location /rodzina/ {
 }
 location ~ ^/rodzina/(data|lib)/ { deny all; return 404; }
 location = /rodzina/config.php { deny all; return 404; }
+# public photos of the family website: plain files only, never a script
+location ~ ^/rodzina/([a-z0-9][a-z0-9-]*/)?media/[0-9]+(_t)?\.(jpe?g|png|webp|gif|avif|heic|pdf|mp3|m4a|ogg|oga|opus|wav|webm|mp4|aac|flac|bin)$ {
+    add_header X-Content-Type-Options nosniff;
+    add_header Content-Security-Policy "default-src 'none'; sandbox";
+    try_files $uri /rodzina/index.php$is_args$args;
+}
+# anything else there goes to MyRoots (which sends only photos), never to PHP directly
+location ~ ^/rodzina/([a-z0-9][a-z0-9-]*/)?media/ { try_files /.none /rodzina/index.php$is_args$args; }
 location ~ \.php$ {
     include fastcgi_params;
     fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;

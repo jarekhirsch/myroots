@@ -9,7 +9,11 @@
 
 import type { SiteLock } from './types';
 
-export const LOCK_ITERATIONS = 250_000;
+// OWASP recommendation for PBKDF2-SHA256 (the encrypted part of a website is public,
+// so a guess costs this much for every try). Older passwords keep their own count.
+export const LOCK_ITERATIONS = 600_000;
+/** The count of websites locked before 3.2.1 that saved none. */
+const LEGACY_ITERATIONS = 250_000;
 const PREFIX = 'window.MYROOTS_SITE=';
 
 type Rec = { kind: string; id: number; data: any };
@@ -229,7 +233,7 @@ export async function lockFiles(files: Record<string, Uint8Array>, lock: SiteLoc
   const { open, secret, media, people } = splitRecords(payload.records || [], lock);
   const key = await aesKey(lock.key);
   const enc = await encryptBytes(key, new TextEncoder().encode(JSON.stringify({ records: secret })));
-  const header: LockHeader = { v: 1, mode: lock.mode as 'all' | 'people', salt: lock.salt, iterations: lock.iterations || LOCK_ITERATIONS, hint: lock.hint || '', title: extra.title, subtitle: extra.subtitle, data: b64(enc), media: [...media], people };
+  const header: LockHeader = { v: 1, mode: lock.mode as 'all' | 'people', salt: lock.salt, iterations: lock.iterations || LEGACY_ITERATIONS, hint: lock.hint || '', title: extra.title, subtitle: extra.subtitle, data: b64(enc), media: [...media], people };
   const out: Record<string, Uint8Array> = {};
   for (const [name, bytes] of Object.entries(files)) {
     const m = /^media\/(\d+)(_t)?\.[a-z0-9]+$/.exec(name);

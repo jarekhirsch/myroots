@@ -12,6 +12,15 @@
           node.setAttribute('rel', 'noopener noreferrer');
         } else node.removeAttribute('target');
       }
+      if (node.tagName === 'IMG') {
+        // a picture from another website learns nothing about the page (no Referer),
+        // and only plain https / own pictures are loaded (no http: tracking, no javascript:)
+        const src = node.getAttribute('src') || '';
+        const own = src.startsWith(location.origin + '/') || /^http:\/\/media\.localhost\//i.test(src);
+        if (/^[a-z][a-z0-9+.-]*:/i.test(src) && !own && !/^(https:|data:image\/|blob:|media:)/i.test(src)) node.removeAttribute('src');
+        node.setAttribute('referrerpolicy', 'no-referrer');
+        node.setAttribute('loading', 'lazy');
+      }
     });
   }
   let { html = '', class: cls = 'prose' }: { html?: string; class?: string } = $props();

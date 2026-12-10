@@ -14,7 +14,7 @@ final class MR_Trees
 {
     const DEF = 'default';
     /** Path names used by the server itself: never a tree address. */
-    const RESERVED = ['admin', 'api', 'app', 'assets', 'data', 'login', 'logout', 'setup', 'embed', 'media', 'index', 'manifest', 'sw', 'editor', 'settings', 'index-php'];
+    const RESERVED = ['admin', 'api', 'app', 'assets', 'data', 'lib', 'config', 'config-php', 'router', 'router-php', 'sessions', 'login', 'logout', 'setup', 'embed', 'media', 'index', 'manifest', 'sw', 'editor', 'settings', 'index-php'];
 
     private static ?string $current = null;
 
@@ -195,7 +195,9 @@ final class MR_Store
     {
         $t = self::table($tree);
         MR_Db::pdo()->exec("DROP TABLE IF EXISTS \"$t\"");
+        MR_Db::pdo()->exec("DROP TABLE IF EXISTS \"{$t}_prev\"");
         foreach (['files', 'site'] as $what) self::rmdir(self::dir($what, $tree, false));
+        self::rmdir(self::dir('files', $tree, false) . '-prev');
     }
 
     public static function rmdir(string $dir): void
@@ -271,6 +273,13 @@ final class MR_Store
         return is_array($r) ? $r : null;
     }
 
+    /** The highest record number of the open tree. */
+    public static function max_id(): int
+    {
+        $t = self::table();
+        return (int) MR_Db::pdo()->query("SELECT MAX(rid) FROM \"$t\"")->fetchColumn();
+    }
+
     /** Applies a change set of the engine: [{kind, id, json}], json === null deletes. */
     public static function apply(array $records, array $deleted_media): int
     {
@@ -306,15 +315,89 @@ final class MR_Store
         return $n;
     }
 
+    /**
+     * Before a backup is restored: the tree is not deleted but put aside
+     * (records in "<table>_prev", photos in "files-<tree>-prev"). restore_done()
+     * removes it when the whole backup has arrived; a restore left unfinished
+     * (closed tab, lost connection) for two hours is undone by restore_check().
+     */
     public static function reset(): int
     {
         $t = self::table();
-        MR_Db::pdo()->exec("DELETE FROM \"$t\"");
-        foreach ((array) glob(self::dir('files') . '/*.bin') as $f) if (is_string($f)) @unlink($f);
+        $db = MR_Db::pdo();
+        $files = self::dir('files');
+        // a restore that never finished: what was set aside then is the real tree, keep it
+        $unfinished = (int) MR_Trees::get_opt('restore', 0) > 0;
+        $db->beginTransaction();
+        try {
+            if (!$unfinished) {
+                $db->exec("DROP TABLE IF EXISTS \"{$t}_prev\"");
+                $db->exec("CREATE TABLE \"{$t}_prev\" AS SELECT * FROM \"$t\"");
+            }
+            $db->exec("DELETE FROM \"$t\"");
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+        if ($unfinished) {
+            self::rmdir($files);
+        } else {
+            self::rmdir($files . '-prev');
+            if (is_dir($files)) @rename($files, $files . '-prev');
+        }
+        self::dir('files');
+        MR_Trees::update_opt('restore', time());
         $gen = (int) MR_Trees::get_opt('gen', 1) + 1;
         MR_Trees::update_opt('gen', $gen);
         MR_Trees::update_opt('changed', time());
         return $gen;
+    }
+
+    /** The whole backup arrived: what was set aside before the restore goes. */
+    public static function restore_done(): void
+    {
+        if ((int) MR_Trees::get_opt('restore', 0) === 0) return;
+        $t = self::table();
+        MR_Db::pdo()->exec("DROP TABLE IF EXISTS \"{$t}_prev\"");
+        self::rmdir(self::dir('files') . '-prev');
+        MR_Trees::update_opt('restore', 0);
+    }
+
+    /** While a backup arrives: still going (photos and records keep coming). */
+    public static function restore_alive(): void
+    {
+        $r = (int) MR_Trees::get_opt('restore', 0);
+        if ($r > 0 && $r < time() - 60) MR_Trees::update_opt('restore', time());
+    }
+
+    /** A restore left unfinished for two hours is undone: the tree from before comes back. */
+    public static function restore_check(): void
+    {
+        $r = (int) MR_Trees::get_opt('restore', 0);
+        if ($r === 0 || $r > time() - 7200) return;
+        $t = self::table();
+        $db = MR_Db::pdo();
+        $has = (bool) $db->query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = " . $db->quote($t . '_prev'))->fetchColumn();
+        if ($has) {
+            $db->beginTransaction();
+            try {
+                $db->exec("DELETE FROM \"$t\"");
+                $db->exec("INSERT INTO \"$t\" SELECT * FROM \"{$t}_prev\"");
+                $db->exec("DROP TABLE \"{$t}_prev\"");
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
+            $files = self::dir('files', null, false);
+            if (is_dir($files . '-prev')) {
+                self::rmdir($files);
+                @rename($files . '-prev', $files);
+            }
+            MR_Trees::update_opt('gen', (int) MR_Trees::get_opt('gen', 1) + 1);
+        }
+        MR_Trees::update_opt('restore', 0);
     }
 
     public static function media_path(int $id, bool $thumb): string
@@ -356,24 +439,30 @@ final class MR_Store
      * trees) compressed when the browser accepts it: a .gz copy is made once,
      * in pieces, next to the file and sent while the file does not change.
      */
+    /** The .gz copy of a text file, made in pieces (also right after publishing, so no visitor waits for it). */
+    public static function make_gz(string $path): void
+    {
+        if (!function_exists('gzopen') || !is_file($path)) return;
+        $gz = $path . '.gz';
+        $tmp = $gz . '.' . mr_random(6);
+        $in = fopen($path, 'rb');
+        $out = $in ? gzopen($tmp, 'wb6') : false;
+        if ($in && $out) {
+            while (!feof($in)) gzwrite($out, (string) fread($in, 1 << 20));
+            gzclose($out);
+            @rename($tmp, $gz);
+        }
+        if ($in) fclose($in);
+        if (is_file($tmp)) @unlink($tmp);
+    }
+
     public static function send_text_gz(string $path): void
     {
         header('Vary: Accept-Encoding');
         $gzip = stripos((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip') !== false && function_exists('gzopen') && !ini_get('zlib.output_compression');
         if ($gzip) {
             $gz = $path . '.gz';
-            if (!is_file($gz) || filemtime($gz) <= filemtime($path)) {
-                $tmp = $gz . '.' . mr_random(6);
-                $in = fopen($path, 'rb');
-                $out = $in ? gzopen($tmp, 'wb6') : false;
-                if ($in && $out) {
-                    while (!feof($in)) gzwrite($out, (string) fread($in, 1 << 20));
-                    gzclose($out);
-                    fclose($in);
-                    @rename($tmp, $gz);
-                }
-                if (is_file($tmp)) @unlink($tmp);
-            }
+            if (!is_file($gz) || filemtime($gz) < filemtime($path)) self::make_gz($path);
             if (is_file($gz)) {
                 header('Content-Encoding: gzip');
                 header('Content-Length: ' . filesize($gz));

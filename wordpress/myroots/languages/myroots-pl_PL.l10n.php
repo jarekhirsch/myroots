@@ -1,6 +1,7 @@
 <?php
 return ['project-id-version'=>'MyRoots 3.0.0','report-msgid-bugs-to'=>'','language'=>'pl_PL','plural-forms'=>'nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);','messages'=>[
 'Address of the family website'=>'Adres strony rodzinnej',
+'This address is already used by WordPress. Choose another one.'=>'Tego adresu używa już WordPress. Wybierz inny.',
 'Allow search engines to index the family website'=>'Pozwól wyszukiwarkom indeksować stronę rodzinną',
 'Delete the family tree, photos and the website when the plugin is deleted'=>'Usuń drzewo, zdjęcia i stronę rodzinną przy usuwaniu wtyczki',
 'Edit the family tree'=>'Edytuj drzewo genealogiczne',

@@ -77,10 +77,13 @@ export async function geocodeMissing(onProgress: (p: GeoProgress) => void, isCan
   const todo = places.filter((p) => (p.lat == null || p.lng == null) && (retryFailed || p.origin !== 'failed')).map((p) => p.name);
   const prog: GeoProgress = { done: 0, total: todo.length, found: 0, failed: 0 };
   onProgress({ ...prog });
+  // "too many requests": wait longer each time, and stop after a few in a row
+  let limited = 0;
   for (const name of todo) {
-    if (isCancelled()) break;
+    if (isCancelled() || limited >= 6) break;
     try {
       const r = await geocodeOne(name);
+      limited = 0;
       if (r) {
         await call('places.set', { name, lat: r.lat, lng: r.lng, origin: 'nominatim' });
         prog.found++;
@@ -90,7 +93,8 @@ export async function geocodeMissing(onProgress: (p: GeoProgress) => void, isCan
       }
     } catch (e) {
       if ((e as Error)?.message === 'rate') {
-        await sleep(5000);
+        limited++;
+        await sleep(Math.min(60_000, 5000 * 2 ** (limited - 1)));
         continue;
       }
       prog.failed++;

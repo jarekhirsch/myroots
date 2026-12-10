@@ -12,6 +12,22 @@ declare(strict_types=1);
 
 final class MR_Site
 {
+    /**
+     * The only kinds of files a family website may hold in media/ (what the
+     * app exports, see ext_for_mime in the engine; .bin = encrypted photo).
+     * Anything else, above all .php, is refused: the folder is public.
+     */
+    public const MEDIA_TYPES = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif', 'avif' => 'image/avif', 'heic' => 'image/heic', 'svg' => 'image/svg+xml', 'pdf' => 'application/pdf', 'mp3' => 'audio/mpeg', 'm4a' => 'audio/mp4', 'ogg' => 'audio/ogg', 'oga' => 'audio/ogg', 'opus' => 'audio/ogg', 'wav' => 'audio/wav', 'webm' => 'audio/webm', 'mp4' => 'video/mp4', 'aac' => 'audio/aac', 'flac' => 'audio/flac', 'bin' => 'application/octet-stream'];
+
+    /** Kinds sent by the web server itself from the public media/ folder (no SVG: it is sent by PHP, with a sandbox). */
+    public const MIRROR_EXT = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'pdf', 'mp3', 'm4a', 'ogg', 'oga', 'opus', 'wav', 'webm', 'mp4', 'aac', 'flac', 'bin'];
+
+    /** A media file name of a website: "123.jpg" or "123_t.jpg" with an allowed extension. */
+    public static function media_name(string $name): bool
+    {
+        return (bool) preg_match('#^\d+(?:_t)?\.([a-z0-9]{2,5})$#', $name, $m) && isset(self::MEDIA_TYPES[$m[1]]);
+    }
+
     /** Address of the website of the current tree: "/" or "/kowalscy/" (inside the installation). */
     public static function base(): string
     {
@@ -51,15 +67,39 @@ final class MR_Site
     }
 
     /** Switches to the uploaded version and removes photos that are no longer public. */
+    /**
+     * data.js of the website is `window.MYROOTS_SITE=` + one JSON value + `;`.
+     * Anything else (code added by a changed editor) is refused, because the
+     * file is loaded as a script on the same address as the editor.
+     */
+    public static function valid_data_js(string $js): bool
+    {
+        $js = trim($js);
+        $pre = 'window.MYROOTS_SITE=';
+        if (strncmp($js, $pre, strlen($pre)) !== 0 || substr($js, -1) !== ';') return false;
+        $json = substr($js, strlen($pre), -1);
+        if ($json === '' || ($json[0] !== '{' && $json !== 'null')) return false;
+        if (function_exists('json_validate')) return json_validate($json, 1024);
+        json_decode($json, false, 1024);
+        return json_last_error() === JSON_ERROR_NONE;
+    }
+
     public static function finish(array $sigs): string
     {
         $dir = MR_Store::dir('site');
         $next = $dir . '/data.next.js';
         if (!is_file($next)) return 'data missing';
         $js = (string) file_get_contents($next);
+        // only data, never a script: the file runs on the same address as the editor
+        if (!self::valid_data_js($js)) {
+            @unlink($next);
+            return 'invalid data.js';
+        }
         $persons = substr_count($js, '{"kind":"person"');
         if (preg_match('#"lock":\{"v":1,"mode":"all".*?"people":(\d+)#s', $js, $lm)) $persons = (int) $lm[1];
         if (!rename($next, $dir . '/data.js')) return 'cannot write';
+        unset($js);
+        MR_Store::make_gz($dir . '/data.js');
         foreach ((array) glob($dir . '/media/*') as $f) {
             if (!is_string($f)) continue;
             $id = (int) basename($f);
@@ -90,7 +130,9 @@ final class MR_Site
         if (self::visibility() === 'public') {
             $src = MR_Store::dir('site', $tree, false) . '/media';
             foreach ((array) glob($src . '/*') as $f) {
-                if (is_string($f) && is_file($f) && substr($f, -5) !== '.part') $want[basename($f)] = $f;
+                if (!is_string($f) || !is_file($f) || !self::media_name(basename($f))) continue;
+                if (!in_array(pathinfo($f, PATHINFO_EXTENSION), self::MIRROR_EXT, true)) continue;
+                $want[basename($f)] = $f;
             }
         }
         if (!is_dir($dst)) {
@@ -107,9 +149,12 @@ final class MR_Site
             return;
         }
         $ht = $dst . '/.htaccess';
-        if (!is_file($ht)) {
-            @file_put_contents($ht, "# Written by MyRoots: public photos of the family website.\nOptions -Indexes\n<IfModule mod_headers.c>\n  Header set Cache-Control \"public, max-age=31536000, immutable\"\n  Header set X-Content-Type-Options \"nosniff\"\n  Header set Content-Security-Policy \"default-src 'none'; sandbox\"\n</IfModule>\n");
-        }
+        $rules = "# Written by MyRoots: public photos of the family website (3.2.1).\nOptions -Indexes -ExecCGI\n"
+            . "# never run a script from here\n<IfModule mod_php.c>\n  php_flag engine off\n</IfModule>\n<IfModule mod_php7.c>\n  php_flag engine off\n</IfModule>\n"
+            . "RemoveHandler .php .phtml .phar .php3 .php4 .php5 .php7 .php8 .pht .phps .cgi .pl .py\nRemoveType .php .phtml .phar\n"
+            . "<IfModule mod_headers.c>\n  Header set Cache-Control \"public, max-age=31536000, immutable\"\n  Header set X-Content-Type-Options \"nosniff\"\n  Header set Content-Security-Policy \"default-src 'none'; sandbox\"\n</IfModule>\n";
+        // written again when it differs (rules of older versions had no script lock)
+        if (!is_file($ht) || @file_get_contents($ht) !== $rules) @file_put_contents($ht, $rules);
         foreach ($want as $name => $f) {
             $t = $dst . '/' . $name;
             if (is_file($t) && filesize($t) === filesize($f) && filemtime($t) >= filemtime($f)) continue;
@@ -117,6 +162,25 @@ final class MR_Site
             if (!@link($f, $t) && !@copy($f, $t)) continue;
             @chmod($t, 0644);
         }
+    }
+
+    /**
+     * Once after an update: files that a website may not hold (scripts sent
+     * to older versions) are removed from data/ and from the public media/
+     * folders, and the rules of those folders are written again.
+     */
+    public static function upgrade_files(): void
+    {
+        foreach (array_keys(MR_Trees::all()) as $id) {
+            foreach ((array) glob(MR_Store::dir('site', (string) $id, false) . '/media/*') as $f) {
+                if (is_string($f) && is_file($f) && substr($f, -5) !== '.part' && !self::media_name(basename($f))) @unlink($f);
+            }
+            $dst = self::mirror_dir((string) $id);
+            foreach ((array) glob($dst . '/*') as $f) {
+                if (is_string($f) && is_file($f) && !self::media_name(basename($f))) @unlink($f);
+            }
+        }
+        self::mirror_all();
     }
 
     /** All trees (after publishing, a change of who can see the website, a deleted tree). */
@@ -163,8 +227,8 @@ final class MR_Site
             else echo 'window.MYROOTS_SITE=null;';
             exit;
         }
-        if (preg_match('#^media/(\d+(?:_t)?)\.([a-z0-9]{2,5})$#', $path, $m)) {
-            $types = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif', 'avif' => 'image/avif', 'heic' => 'image/heic', 'pdf' => 'application/pdf', 'mp3' => 'audio/mpeg', 'm4a' => 'audio/mp4', 'ogg' => 'audio/ogg', 'oga' => 'audio/ogg', 'opus' => 'audio/ogg', 'wav' => 'audio/wav', 'webm' => 'audio/webm', 'mp4' => 'video/mp4', 'aac' => 'audio/aac', 'flac' => 'audio/flac'];
+        if (preg_match('#^media/(\d+(?:_t)?)\.([a-z0-9]{2,5})$#', $path, $m) && isset(self::MEDIA_TYPES[$m[2]])) {
+            $types = self::MEDIA_TYPES;
             header("Content-Security-Policy: default-src 'none'; sandbox");
             // a public website published before the photos became plain files: make them now
             if (!$private && !is_dir(self::mirror_dir(MR_Trees::current()))) self::mirror(MR_Trees::current());
@@ -235,6 +299,7 @@ final class MR_Site
             if (MR_Auth::user()) self::message(mr_t('Your account can only view the family website.'), '<p><a class="btn" href="' . mr_h(mr_url('')) . '">' . mr_h(mr_t('Go to the family website')) . '</a> <a class="btn ghost" href="' . mr_h(mr_url('logout')) . '">' . mr_h(mr_t('Log out')) . '</a></p>');
             mr_redirect(mr_url('login') . '?next=' . rawurlencode(mr_url('admin')));
         }
+        if (MR_Auth::is_admin()) mr_remember_origin();
         $want = preg_replace('/[^a-z0-9]/', '', (string) ($_GET['tree'] ?? ''));
         if ($want !== '' && MR_Trees::exists($want)) MR_Auth::remember_tree($want);
         MR_Trees::set(MR_Trees::for_user());
@@ -343,6 +408,7 @@ final class MR_Pwa
             'app' => mr_url('app/'),
             'media' => MR_Site::base() . 'media/',
             'skip' => [mr_url('admin'), mr_url('api/'), mr_url('login'), mr_url('logout'), mr_url('setup')],
+            'private' => self::visibility() !== 'public',
         ];
         while (ob_get_level()) ob_end_clean();
         header('Content-Type: application/javascript; charset=UTF-8');

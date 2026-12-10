@@ -119,7 +119,7 @@ pub fn nodes(db: &Database, pol: &Policy) -> Vec<Node> {
         for uid in ix.unions_of(raw.id) {
             let u = &db.unions[uid];
             if let Some(p) = u.partner_of(raw.id) {
-                if db.persons.get(&p).map(|x| include(x)).unwrap_or(false) {
+                if db.persons.get(&p).map(&include).unwrap_or(false) {
                     if !spouses.contains(&p.to_string()) {
                         spouses.push(p.to_string());
                     }
@@ -184,14 +184,14 @@ pub fn nodes(db: &Database, pol: &Policy) -> Vec<Node> {
         };
         let mut parents = vec![];
         for p in [raw.father, raw.mother].into_iter().flatten() {
-            if db.persons.get(&p).map(|x| include(x)).unwrap_or(false) {
+            if db.persons.get(&p).map(&include).unwrap_or(false) {
                 parents.push(p.to_string());
             }
         }
         let children: Vec<String> = ix
             .children_of(raw.id)
             .iter()
-            .filter(|c| db.persons.get(c).map(|x| include(x)).unwrap_or(false))
+            .filter(|c| db.persons.get(c).map(&include).unwrap_or(false))
             .map(|c| c.to_string())
             .collect();
         pos.insert(raw.id, nodes.len());

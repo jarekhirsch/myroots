@@ -11,7 +11,7 @@
   import X from '../lib/icons/X.svelte';
   import { toast } from '../lib/ui.svelte';
   import { initials } from '../lib/format';
-  import { tone } from '../lib/text';
+  import { esc, tone } from '../lib/text';
   import PersonPicker from '../lib/components/PersonPicker.svelte';
   import FamilyGraph from '../lib/components/FamilyGraph.svelte';
   import TreeDetails from '../lib/components/TreeDetails.svelte';
@@ -107,9 +107,6 @@
     }
   }
 
-  function esc(s: string) {
-    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-  }
 
   function cardHtml(d: any): string {
     const n = d.data.data;

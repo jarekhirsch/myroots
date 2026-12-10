@@ -180,8 +180,8 @@ pub fn suggestions(db: &Database, limit: usize) -> Vec<Suggestion> {
                 score,
                 name_a: pa.full_name(),
                 name_b: pb.full_name(),
-                years_a: life::years(&pa),
-                years_b: life::years(&pb),
+                years_a: life::years(pa),
+                years_b: life::years(pb),
             }
         })
         .collect();
@@ -247,7 +247,7 @@ pub fn compare(db: &Database, a: Id, b: Id) -> Result<Comparison> {
     let ix = db.index();
     let label = |id: Id| {
         let p = &db.persons[&id];
-        let y = life::years(&p);
+        let y = life::years(p);
         if y.is_empty() {
             p.full_name()
         } else {

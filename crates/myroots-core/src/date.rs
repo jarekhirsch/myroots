@@ -45,11 +45,18 @@ pub fn bare(v: &str) -> String {
         3 => is_digits(parts[0], 4) && is_digits(parts[1], 2) && is_digits(parts[2], 2),
         _ => false,
     };
-    if ok {
-        v.to_string()
-    } else {
-        String::new()
+    if !ok {
+        return String::new();
     }
+    // a month or day that does not exist (13, 2001-02-30) is dropped, the rest kept
+    let n = |s: &str| s.parse::<u32>().unwrap_or(0);
+    if parts.len() >= 2 && !(1..=12).contains(&n(parts[1])) {
+        return parts[0].to_string();
+    }
+    if parts.len() == 3 && chrono::NaiveDate::from_ymd_opt(n(parts[0]) as i32, n(parts[1]), n(parts[2])).is_none() {
+        return format!("{}-{}", parts[0], parts[1]);
+    }
+    v.to_string()
 }
 
 pub fn parse(v: &str) -> ParsedDate {
@@ -342,7 +349,7 @@ fn other_calendar(cal: Cal, parts: &[&str]) -> String {
         },
         _ => return String::new(),
     };
-    if cal == Cal::Hebrew && (y < 3800 || y > 6000) || cal == Cal::French && !(1..=20).contains(&y) {
+    if cal == Cal::Hebrew && !(3800..=6000).contains(&y) || cal == Cal::French && !(1..=20).contains(&y) {
         return String::new();
     }
     match (m, d) {
@@ -477,7 +484,9 @@ pub fn from_gedcom(raw: &str) -> String {
             if let Some((a, b)) = rest.split_once(" TO ") {
                 return range(a, b);
             }
-            return gedcom_bare(rest);
+            // "from 1920" (no end): it started then, so "after", not an exact date
+            let b = gedcom_bare(rest);
+            return if b.is_empty() { b } else { format!(">{b}") };
         }
         _ => {}
     }
@@ -485,7 +494,8 @@ pub fn from_gedcom(raw: &str) -> String {
         "ABT" | "ABT." | "ABOUT" | "CA" | "CA." | "C." | "CIRCA" | "APPROX" | "APPROX." | "CAL" | "CAL." | "EST" | "EST." | "CIR" | "INT" => Some("~"),
         "BEF" | "BEF." | "BEFORE" => Some("<"),
         "AFT" | "AFT." | "AFTER" => Some(">"),
-        "TO" => Some(""),
+        // "to 1945" (no start): it ended then, so "before"
+        "TO" => Some("<"),
         _ => None,
     };
     if let Some(pre) = pre {
@@ -584,6 +594,12 @@ mod tests {
         assert_eq!(from_gedcom("between 1850 and 1860"), "1850..1860");
         assert_eq!(from_gedcom("1850-1860"), "1850..1860");
         assert_eq!(from_gedcom("1920-05-01"), "1920-05-01");
+        assert_eq!(from_gedcom("FROM 1920"), ">1920");
+        assert_eq!(from_gedcom("TO 1945"), "<1945");
+        assert_eq!(from_gedcom("FROM 1920 TO 1945"), "1920..1945");
+        assert_eq!(bare("1920-13"), "1920");
+        assert_eq!(bare("2001-02-30"), "2001-02");
+        assert_eq!(bare("2000-02-29"), "2000-02-29");
         assert_eq!(from_gedcom("1.05.1920"), "1920-05-01");
         assert_eq!(from_gedcom("May 1, 1920"), "1920-05-01");
         assert_eq!(from_gedcom("1 MAI 1920"), "1920-05-01");

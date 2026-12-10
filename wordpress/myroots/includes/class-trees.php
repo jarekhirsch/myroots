@@ -19,7 +19,7 @@ class MyRoots_Trees {
 	const DEF     = 'default';
 	const USERKEY = 'myroots3_tree';
 	/** Path names used by the website itself: never a tree address. */
-	const RESERVED = [ 'index', 'embed', 'media', 'data', 'manifest', 'sw', 'icon', 'assets', 'app' ];
+	const RESERVED = [ 'index', 'embed', 'media', 'data', 'manifest', 'sw', 'icon', 'assets', 'app', 'editor', 'feed', 'page', 'wp-admin', 'wp-json', 'wp-content', 'wp-includes' ];
 
 	private static $current = null;
 

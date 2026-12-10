@@ -95,6 +95,16 @@ impl Engine {
                 "weather_external": !db.settings.weather_off && !viewer,
                 "empty": db.persons.is_empty(),
             })),
+            "ids.floor" => {
+                // MyRoots Server / WordPress with several editors at once: new records of this
+                // editor get numbers from a range of its own, so they never take each other's
+                let min = id_param(&params, "min")?;
+                if min > 1 << 52 {
+                    return Err(Error::invalid("`min` is too big"));
+                }
+                db.raise_next_id(min);
+                ok(json!({ "next_id": db.meta.next_id }))
+            }
             "overview" => ok(query::overview(db, ctx)),
             "settings.get" => {
                 let mut s = db.settings.clone();

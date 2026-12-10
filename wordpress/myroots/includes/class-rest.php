@@ -44,6 +44,8 @@ class MyRoots_Rest {
 			[ 'methods' => 'POST', 'callback' => [ __CLASS__, 'records_post' ], 'permission_callback' => $edit ],
 		] );
 		register_rest_route( self::NS, '/reset', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'reset' ], 'permission_callback' => $edit ] );
+		register_rest_route( self::NS, '/reset/done', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'reset_done' ], 'permission_callback' => $edit ] );
+		register_rest_route( self::NS, '/editing', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'editing' ], 'permission_callback' => $edit ] );
 		register_rest_route( self::NS, '/media/' . $id, [
 			[ 'methods' => 'GET', 'callback' => [ __CLASS__, 'media_get' ], 'permission_callback' => $edit ],
 			[ 'methods' => 'POST', 'callback' => [ __CLASS__, 'media_post' ], 'permission_callback' => $edit ],
@@ -118,11 +120,14 @@ class MyRoots_Rest {
 	/* ------------------------------------------------------------------ */
 
 	public static function records_get(): void {
+		// a restore left unfinished long ago is undone first
+		MyRoots_Store::restore_check();
 		// streamed straight from the table: big trees would not fit in PHP memory as objects
 		MyRoots_Store::stream_all();
 	}
 
 	public static function records_post( WP_REST_Request $r ) {
+		MyRoots_Store::restore_alive();
 		$b = self::body_json( $r );
 		$n = MyRoots_Store::apply( (array) ( $b['records'] ?? [] ), array_map( 'intval', (array) ( $b['deleted_media'] ?? [] ) ) );
 		if ( is_wp_error( $n ) ) return $n;
@@ -133,7 +138,46 @@ class MyRoots_Rest {
 		return [ 'gen' => MyRoots_Store::reset() ];
 	}
 
+	/**
+	 * Who else edits this tree now (the editor says it is open every minute).
+	 * An editor that joins while others work gets a range of record numbers of
+	 * its own (id_floor), so people and photos added at the same time never get
+	 * the same number and overwrite each other.
+	 */
+	public static function editing( WP_REST_Request $r ) {
+		$b   = self::body_json( $r );
+		$sid = preg_replace( '/[^A-Za-z0-9]/', '', (string) ( $b['session'] ?? '' ) );
+		if ( '' === $sid || strlen( $sid ) > 40 ) return new WP_Error( 'myroots_editing', 'invalid session', [ 'status' => 400 ] );
+		$now = time();
+		$all = [];
+		foreach ( (array) MyRoots_Trees::get_opt( 'myroots3_editing', [] ) as $k => $e ) {
+			if ( is_array( $e ) && (int) ( $e['t'] ?? 0 ) > $now - 150 ) $all[ (string) $k ] = $e;
+		}
+		$known  = isset( $all[ $sid ] );
+		$others = [];
+		foreach ( $all as $k => $e ) {
+			if ( $k !== $sid ) $others[] = (string) ( $e['name'] ?? '' );
+		}
+		$all[ $sid ] = [ 'name' => wp_get_current_user()->display_name, 't' => $now ];
+		MyRoots_Trees::update_opt( 'myroots3_editing', $all );
+		$floor = 0;
+		if ( ! $known ) {
+			$max  = MyRoots_Store::max_id();
+			$next = max( (int) MyRoots_Trees::get_opt( 'myroots3_id_counter', 0 ), $max + 1 );
+			if ( $others ) $floor = $next;
+			// the range of this editor ends where the next one that joins will start
+			MyRoots_Trees::update_opt( 'myroots3_id_counter', ( $others ? $next : $max + 1 ) + 1000000 );
+		}
+		return [ 'others' => array_values( array_unique( array_filter( $others ) ) ), 'id_floor' => $floor ];
+	}
+
+	public static function reset_done(): array {
+		MyRoots_Store::restore_done();
+		return [ 'ok' => true ];
+	}
+
 	public static function media_post( WP_REST_Request $r ) {
+		MyRoots_Store::restore_alive();
 		$id    = (int) $r['id'];
 		$thumb = (int) $r->get_param( 'thumb' ) === 1;
 		$path  = MyRoots_Store::media_path( $id, $thumb );
@@ -215,7 +259,7 @@ class MyRoots_Rest {
 		$path = (string) $r->get_param( 'path' );
 		if ( $path === 'data.js' ) {
 			$dest = MyRoots_Store::dir( 'site' ) . '/data.next.js';
-		} elseif ( preg_match( '#^media/((\d+(?:_t)?)\.[a-z0-9]{2,5})$#', $path, $m ) ) {
+		} elseif ( preg_match( '#^media/((\d+(?:_t)?)\.([a-z0-9]{2,5}))$#', $path, $m ) && isset( MyRoots_Site::MEDIA_TYPES[ $m[3] ] ) ) {
 			$dir = MyRoots_Store::dir( 'site' ) . '/media';
 			if ( ! is_dir( $dir ) ) wp_mkdir_p( $dir );
 			$dest = $dir . '/' . $m[1];
@@ -261,7 +305,14 @@ class MyRoots_Rest {
 		set_transient( $key, $n + 1, HOUR_IN_SECONDS );
 		$box = (array) MyRoots_Trees::get_opt( 'myroots3_inbox', [] );
 		if ( count( $box ) >= 300 ) return new WP_Error( 'myroots_suggest', 'the inbox is full', [ 'status' => 429 ] );
-		$id         = wp_generate_password( 10, false, false );
+		// one address may hold only a part of the inbox (it cannot fill it alone); the id starts with its mark
+		$mark = substr( wp_hash( 'myroots-suggest|' . $ip ), 0, 6 ) . '-';
+		$mine = 0;
+		foreach ( array_keys( $box ) as $k ) {
+			if ( strpos( (string) $k, $mark ) === 0 ) $mine++;
+		}
+		if ( $mine >= 20 ) return new WP_Error( 'myroots_suggest', 'too many suggestions, try later', [ 'status' => 429 ] );
+		$id         = $mark . wp_generate_password( 10, false, false );
 		$box[ $id ] = $code;
 		MyRoots_Trees::update_opt( 'myroots3_inbox', $box );
 

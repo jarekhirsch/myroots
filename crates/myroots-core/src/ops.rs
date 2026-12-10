@@ -28,12 +28,16 @@ fn clean_multiline(s: &str) -> String {
 /// Minimal server-side guard for rich text: the UI sanitizes with an
 /// allow-list before rendering; here we just drop script/style blocks and
 /// event-handler attributes so that stored data is never dangerous.
+/// Second line of defence for rich text stored by the engine: scripts, frames,
+/// SVG/MathML and forms go, and so do event attributes (`onload=`) and links to
+/// `javascript:`/`vbscript:`/`data:` (also written with entities, `jav&#x61;script:`).
+/// What is shown is always cleaned again with an allowlist (DOMPurify, Html.svelte).
 pub fn clean_html(s: &str) -> String {
     let mut out = s.replace('\r', "");
-    for tag in ["script", "style", "iframe", "object", "embed"] {
+    for tag in ["script", "style", "iframe", "object", "embed", "svg", "math", "form", "base", "meta", "link", "frameset", "frame", "applet", "template", "noscript"] {
         loop {
             let lower = out.to_ascii_lowercase();
-            let Some(start) = lower.find(&format!("<{tag}")) else { break };
+            let Some(start) = find_tag(&lower, tag) else { break };
             let end = lower[start..]
                 .find(&format!("</{tag}>"))
                 .map(|e| start + e + tag.len() + 3)
@@ -42,66 +46,145 @@ pub fn clean_html(s: &str) -> String {
             out.replace_range(start..end, "");
         }
     }
-    // on*= attributes and javascript: URLs
-    let mut res = String::with_capacity(out.len());
-    let mut in_tag = false;
+    // attributes, tag by tag
     let chars: Vec<char> = out.chars().collect();
+    let mut res = String::with_capacity(out.len());
     let mut i = 0;
     while i < chars.len() {
-        let c = chars[i];
-        if c == '<' {
-            in_tag = true;
-        } else if c == '>' {
-            in_tag = false;
-        }
-        if in_tag && c.is_whitespace() && i + 3 < chars.len() && chars[i + 1].eq_ignore_ascii_case(&'o') && chars[i + 2].eq_ignore_ascii_case(&'n') && chars[i + 3].is_ascii_alphabetic() {
-            // skip attribute name=value
-            let mut j = i + 1;
-            while j < chars.len() && !chars[j].is_whitespace() && chars[j] != '=' && chars[j] != '>' {
-                j += 1;
-            }
-            if j < chars.len() && chars[j] == '=' {
-                j += 1;
-                if j < chars.len() && (chars[j] == '"' || chars[j] == '\'') {
-                    let q = chars[j];
-                    j += 1;
-                    while j < chars.len() && chars[j] != q {
-                        j += 1;
-                    }
-                    j += 1;
-                } else {
-                    while j < chars.len() && !chars[j].is_whitespace() && chars[j] != '>' {
-                        j += 1;
-                    }
-                }
-            }
-            i = j;
+        let tag_start = chars[i] == '<' && chars.get(i + 1).map(|c| c.is_ascii_alphabetic() || *c == '/').unwrap_or(false);
+        if !tag_start {
+            res.push(chars[i]);
+            i += 1;
             continue;
         }
-        res.push(c);
-        i += 1;
-    }
-    let lower = res.to_ascii_lowercase();
-    if lower.contains("javascript:") {
-        // case-insensitive removal
-        let mut r = String::new();
-        let mut rest = res.as_str();
+        // tag name
+        let mut j = i + 1;
+        while j < chars.len() && !chars[j].is_whitespace() && chars[j] != '>' && !(chars[j] == '/' && j > i + 1) {
+            j += 1;
+        }
+        res.extend(&chars[i..j]);
+        // attributes up to '>'
         loop {
-            let l = rest.to_ascii_lowercase();
-            match l.find("javascript:") {
-                Some(p) => {
-                    r.push_str(&rest[..p]);
-                    rest = &rest[p + "javascript:".len()..];
+            while j < chars.len() && (chars[j].is_whitespace() || chars[j] == '/') {
+                j += 1;
+            }
+            if j >= chars.len() || chars[j] == '>' {
+                break;
+            }
+            let ns = j;
+            while j < chars.len() && !chars[j].is_whitespace() && chars[j] != '=' && chars[j] != '>' && chars[j] != '/' {
+                j += 1;
+            }
+            let name: String = chars[ns..j].iter().collect::<String>().to_ascii_lowercase();
+            let mut value: Option<(usize, usize, Option<char>)> = None;
+            let mut k = j;
+            while k < chars.len() && chars[k].is_whitespace() {
+                k += 1;
+            }
+            if k < chars.len() && chars[k] == '=' {
+                k += 1;
+                while k < chars.len() && chars[k].is_whitespace() {
+                    k += 1;
                 }
-                None => {
-                    r.push_str(rest);
-                    break;
+                if k < chars.len() && (chars[k] == '"' || chars[k] == '\'') {
+                    let q = chars[k];
+                    let vs = k + 1;
+                    let mut ve = vs;
+                    while ve < chars.len() && chars[ve] != q {
+                        ve += 1;
+                    }
+                    value = Some((vs, ve, Some(q)));
+                    k = (ve + 1).min(chars.len());
+                } else {
+                    let vs = k;
+                    while k < chars.len() && !chars[k].is_whitespace() && chars[k] != '>' {
+                        k += 1;
+                    }
+                    value = Some((vs, k, None));
+                }
+                j = k;
+            }
+            if name.is_empty() {
+                j += 1;
+                continue;
+            }
+            let raw: String = value.map(|(a, b, _)| chars[a..b].iter().collect()).unwrap_or_default();
+            if name.starts_with("on") || name == "formaction" || name == "srcdoc" || dangerous_url(&raw) {
+                continue; // the attribute goes
+            }
+            res.push(' ');
+            res.push_str(&chars[ns..ns + name.chars().count()].iter().collect::<String>());
+            if let Some((_, _, q)) = value {
+                res.push('=');
+                match q {
+                    Some(q) => {
+                        res.push(q);
+                        res.push_str(&raw);
+                        res.push(q);
+                    }
+                    None => res.push_str(&raw),
                 }
             }
         }
-        res = r;
+        if j < chars.len() {
+            res.push('>');
+            j += 1;
+        }
+        i = j;
     }
     res.trim().to_string()
+}
+
+/// `<tag` followed by a space, `/`, `>` or the end (so `<svg` is found, `<svgx` is not).
+fn find_tag(lower: &str, tag: &str) -> Option<usize> {
+    let pat = format!("<{tag}");
+    let mut from = 0;
+    while let Some(p) = lower[from..].find(&pat) {
+        let at = from + p;
+        let next = lower[at + pat.len()..].chars().next();
+        if next.map(|c| c.is_whitespace() || c == '/' || c == '>').unwrap_or(true) {
+            return Some(at);
+        }
+        from = at + pat.len();
+    }
+    None
+}
+
+/// An attribute value that is a script or data link, also when written with
+/// entities, spaces or control characters (`jav&#x61;script:`, `java\tscript:`).
+fn dangerous_url(v: &str) -> bool {
+    let mut d = String::new();
+    let cs: Vec<char> = v.chars().collect();
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] == '&' {
+            let mut j = i + 1;
+            while j < cs.len() && j - i < 12 && cs[j] != ';' && (cs[j].is_ascii_alphanumeric() || cs[j] == '#') {
+                j += 1;
+            }
+            let ent: String = cs[i + 1..j].iter().collect::<String>().to_ascii_lowercase();
+            let c = if let Some(h) = ent.strip_prefix("#x") {
+                u32::from_str_radix(h, 16).ok().and_then(char::from_u32)
+            } else if let Some(n) = ent.strip_prefix('#') {
+                n.parse::<u32>().ok().and_then(char::from_u32)
+            } else {
+                match ent.as_str() {
+                    "colon" => Some(':'),
+                    "tab" | "newline" => Some(' '),
+                    _ => None,
+                }
+            };
+            if let Some(c) = c {
+                d.push(c);
+                i = if j < cs.len() && cs[j] == ';' { j + 1 } else { j };
+                continue;
+            }
+        }
+        d.push(cs[i]);
+        i += 1;
+    }
+    let d: String = d.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_ascii_lowercase();
+    d.starts_with("javascript:") || d.starts_with("vbscript:") || d.starts_with("data:text") || d.starts_with("data:application")
 }
 
 fn dedup_strings(v: &[String]) -> Vec<String> {
@@ -1199,7 +1282,7 @@ pub fn assign_clan(db: &mut Database, name: &str, persons: &[Id], add: bool) -> 
     let mut n = 0;
     for id in persons {
         let Some(p) = db.persons.get(id) else { continue };
-        let has = p.clans.iter().any(|c| *c == name);
+        let has = p.clans.contains(&name);
         if has == add {
             continue;
         }
@@ -1442,7 +1525,13 @@ mod tests {
     #[test]
     fn html_cleaning() {
         assert_eq!(clean_html("<p onclick=\"x()\">a</p><script>alert(1)</script>"), "<p>a</p>");
-        assert_eq!(clean_html("<a href=\"JavaScript:alert(1)\">x</a>"), "<a href=\"alert(1)\">x</a>");
+        assert_eq!(clean_html("<a href=\"JavaScript:alert(1)\">x</a>"), "<a>x</a>");
+        assert_eq!(clean_html("<svg/onload=alert(1)>x"), "x");
+        assert_eq!(clean_html("<a href=\"jav&#x61;script:alert(1)\">x</a>"), "<a>x</a>");
+        assert_eq!(clean_html("<img src=x onerror=alert(1)>"), "<img src=x>");
+        assert_eq!(clean_html("<p/onclick=\"x()\">a</p>"), "<p>a</p>");
+        assert_eq!(clean_html("<a href=\"https://example.com/?a=1&amp;b=2\" title='Ola'>x</a>"), "<a href=\"https://example.com/?a=1&amp;b=2\" title='Ola'>x</a>");
+        assert_eq!(clean_html("<p>2 < 3 and 5 > 4</p>"), "<p>2 < 3 and 5 > 4</p>");
     }
 }
 

@@ -29,6 +29,23 @@ struct Inner {
 #[derive(Default)]
 struct AppState(Mutex<Option<Inner>>);
 
+impl AppState {
+    /// The lock of the open tree. After a panic in an earlier call the lock is
+    /// "poisoned": the tree in memory may be half changed, so it is dropped and
+    /// opened again from the disk on the next use instead of failing until restart.
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Inner>> {
+        match self.0.lock() {
+            Ok(g) => g,
+            Err(poisoned) => {
+                let mut g = poisoned.into_inner();
+                *g = None;
+                self.0.clear_poison();
+                g
+            }
+        }
+    }
+}
+
 fn ctx() -> Ctx {
     let now = chrono::Local::now();
     Ctx::new(now.timestamp_millis(), now.date_naive())
@@ -120,7 +137,7 @@ fn open_inner(app: &AppHandle) -> Result<Inner, String> {
 }
 
 fn with<T>(app: &AppHandle, state: &State<AppState>, f: impl FnOnce(&mut Inner) -> Result<T, String>) -> Result<T, String> {
-    let mut g = state.0.lock().map_err(|_| "state poisoned".to_string())?;
+    let mut g = state.lock();
     if g.is_none() {
         *g = Some(open_inner(app)?);
     }
@@ -192,7 +209,7 @@ fn tree_open(app: AppHandle, state: State<AppState>, id: String) -> Result<(), S
     }
     reg.current = id;
     save_registry(&root, &reg)?;
-    let mut g = state.0.lock().map_err(|_| "state poisoned".to_string())?;
+    let mut g = state.lock();
     *g = None; // closes the old database before the new one opens
     *g = Some(open_inner(&app)?);
     Ok(())
@@ -206,14 +223,27 @@ fn engine_open(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 /// Every engine method (see crates/myroots-core/src/engine.rs). Errors are `{code, message}`.
 #[tauri::command]
 fn engine_call(app: AppHandle, state: State<AppState>, method: String, params: Value) -> Result<Value, Value> {
-    let mut g = state.0.lock().map_err(|_| Value::String("state poisoned".into()))?;
+    let mut g = state.lock();
     if g.is_none() {
         *g = Some(open_inner(&app).map_err(Value::String)?);
     }
     let inner = g.as_mut().unwrap();
-    let res = inner.engine.call(&method, params, &ctx());
+    // a bug in the engine (e.g. damaged data) must not take the app down with it
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inner.engine.call(&method, params, &ctx())));
+    let res = match run {
+        Ok(r) => r,
+        Err(_) => {
+            // the tree in memory may be half changed: opened again from the disk
+            *g = None;
+            return Err(serde_json::json!({ "code": "internal", "message": format!("internal error in {method}") }));
+        }
+    };
     let changes = inner.engine.take_changes();
-    inner.store.apply(changes).map_err(|e| serde_json::json!({ "code": "storage", "message": e.to_string() }))?;
+    if let Err(e) = inner.store.apply(changes) {
+        // not saved (e.g. full disk): memory goes back to what is on the disk, so both agree
+        *g = None;
+        return Err(serde_json::json!({ "code": "storage", "message": e.to_string() }));
+    }
     res.map_err(|e| serde_json::to_value(&e).unwrap_or(Value::Null))
 }
 
@@ -269,11 +299,26 @@ fn archive_import(app: AppHandle, state: State<AppState>, request: Request) -> R
             let _ = fs::remove_dir_all(&tmp);
             serde_json::to_string(&e).unwrap_or_default()
         })?;
-        // Archive is valid: swap the media folder and the records.
+        // Archive is valid: swap the media folder and the records. The old photos are
+        // only moved aside until the new records are saved, and come back on any error.
         let media = dir.join(myroots_store::MEDIA_DIR);
-        let _ = fs::remove_dir_all(&media);
-        fs::rename(&tmp, &media).map_err(err)?;
-        i.store.replace_all(&db.all_records()).map_err(err)?;
+        let old = dir.join("media-old");
+        let _ = fs::remove_dir_all(&old);
+        if media.exists() {
+            fs::rename(&media, &old).map_err(err)?;
+        }
+        let restore = |e: String| {
+            let _ = fs::remove_dir_all(&media);
+            if old.exists() {
+                let _ = fs::rename(&old, &media);
+            }
+            let _ = fs::remove_dir_all(&tmp);
+            e
+        };
+        fs::rename(&tmp, &media).map_err(|e| restore(err(e)))?;
+        // replace_all runs in one transaction: on an error the old records stay
+        i.store.replace_all(&db.all_records()).map_err(|e| restore(err(e)))?;
+        let _ = fs::remove_dir_all(&old);
         i.engine = Engine::new(db, VERSION);
         let _ = i.engine.take_changes();
         Ok(())
@@ -322,7 +367,7 @@ fn media_protocol(app: &AppHandle, path: &str) -> HttpResponse<Vec<u8>> {
     };
     let Ok(id) = id_s.parse::<u64>() else { return not_found() };
     let state = app.state::<AppState>();
-    let Ok(g) = state.0.lock() else { return not_found() };
+    let g = state.lock();
     let Some(inner) = g.as_ref() else { return not_found() };
     let bytes = inner.store.get_media(id, thumb).or_else(|| if thumb { inner.store.get_media(id, false) } else { None });
     let Some(bytes) = bytes else { return not_found() };
@@ -362,7 +407,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let state = app.state::<AppState>();
             let inner = open_inner(&handle).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
-            *state.0.lock().unwrap() = Some(inner);
+            *state.lock() = Some(inner);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![trees_list, tree_create, tree_rename, tree_delete, tree_open, engine_open, engine_call, media_put, media_get, archive_bytes, archive_import, site_bytes, print_page])

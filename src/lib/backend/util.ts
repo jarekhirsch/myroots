@@ -59,6 +59,10 @@ export function extForMime(mime: string): string {
       'audio/wave': 'wav',
       'audio/flac': 'flac',
       'audio/x-flac': 'flac',
+      'image/heic': 'heic',
+      'image/heif': 'heic',
+      'video/mp4': 'mp4',
+      'video/webm': 'webm',
     } as Record<string, string>
-  )[mime] || 'jpg';
+  )[mime] || (!mime || mime.startsWith('image/') ? 'jpg' : 'bin');
 }

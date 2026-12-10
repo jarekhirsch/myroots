@@ -458,11 +458,10 @@ pub fn attach(db: &mut Database, wp_id: u64, media: Id) -> Result<usize> {
                 let mut p = p.clone();
                 match r {
                     MediaRef::PetPhoto { .. } => p.photo = Some(media),
-                    MediaRef::PetGallery { caption, .. } => {
-                        if !p.gallery.iter().any(|g| g.media == media) {
+                    MediaRef::PetGallery { caption, .. }
+                        if !p.gallery.iter().any(|g| g.media == media) => {
                             p.gallery.push(GalleryItem { media, caption: caption.clone() });
                         }
-                    }
                     _ => {}
                 }
                 db.put_pet(p);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { esc } from '../text';
   import { addBaseMap } from '../basemap';
   // Small map of one person's places in the profile (only when map services
   // are turned on and the places already have coordinates).
@@ -24,9 +25,6 @@
 
   const points = $derived((data?.geocoded || []).filter((p) => p.lat != null && p.lng != null));
 
-  function esc(s: string) {
-    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-  }
   const COLOR: Record<string, string> = { birth: 'var(--ev-birth)', marriage: 'var(--ev-marriage)', death: 'var(--ev-death)', event: 'var(--ev-event)', burial: 'var(--ev-burial)' };
   function label(k: string, l: string) {
     return k === 'birth' ? t('Birth') : k === 'death' ? t('Death') : k === 'marriage' ? t('Marriage to %s', l || '?') : k === 'burial' ? [t('Grave'), l].filter(Boolean).join(': ') : l || t('Event');

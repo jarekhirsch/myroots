@@ -107,6 +107,29 @@ test('install, log in, restore, publish', async ({ page }) => {
   await visitor.close();
 });
 
+test('publishing takes only photos and data, never a script', async ({ page, request }) => {
+  await page.goto(url + 'login');
+  await page.fill('input[name=login]', 'admin');
+  await page.fill('input[name=pass]', 'secret-pass-1');
+  await page.locator('form button').last().click();
+  await page.goto(url + 'admin');
+  const nonce = await page.evaluate(() => (window as any).MYROOTS_WP.nonce as string);
+  const h = { 'X-WP-Nonce': nonce };
+  const { token } = await (await page.request.post(url + 'api/site/begin', { headers: h })).json();
+  const put = (p: string, body: string) => page.request.post(`${url}api/site/file?token=${token}&path=${encodeURIComponent(p)}&offset=0&final=1`, { headers: { ...h, 'Content-Type': 'application/octet-stream' }, data: Buffer.from(body) });
+  // a PHP file as a "photo" is refused and never reaches the public folder
+  for (const p of ['media/990.php', 'media/990.phtml', 'media/990.phar', 'media/990.html']) expect((await put(p, '<?php echo "x";')).status()).toBe(400);
+  expect(fs.existsSync(path.join(dir, 'media', '990.php'))).toBe(false);
+  // data.js with code after the data is refused
+  expect((await put('data.js', 'window.MYROOTS_SITE={"records":[]};alert(1);x={};')).ok()).toBe(true);
+  const fin = await page.request.post(url + 'api/site/finish', { headers: h, data: { token, sigs: {} } });
+  expect(fin.status()).toBe(400);
+  // the server pages are never shown in a frame of another site (a visitor without a session)
+  const login = await request.get(url + 'login', { maxRedirects: 0 });
+  expect(login.status()).toBe(200);
+  expect(login.headers()['x-frame-options']).toBe('DENY');
+});
+
 test('a wrong password is refused with a message', async ({ browser }) => {
   const ctx = await browser.newContext({ locale: 'en-US' });
   const p = await ctx.newPage();

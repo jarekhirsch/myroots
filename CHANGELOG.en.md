@@ -1,5 +1,37 @@
 # Changes
 
+## 3.2.1 (2026-12-10)
+
+A fix release: security, privacy and data protection.
+
+**Security**
+- MyRoots Server and the WordPress plugin: publishing the family website accepts only photos, recordings, PDFs and the website data file. Files of any other type (for example PHP scripts) are refused, and any that were already in the website folder are removed on the first run after the update. The photo folder gets rules that let no script run in it.
+- The website data file is checked before publishing; a file with added code is refused.
+- Sign-in: a limit of attempts per account too (not only per IP address), the same response time for existing and missing accounts, and signing out clears the browser cache.
+- The sign-in and editor pages cannot be embedded in another website (protection against clickjacking).
+- The "Suggest a correction" form accepts at most 20 suggestions from one IP address.
+- The address in emails and links comes from the configuration, not from the request header (optional `MR_URL` in config.php).
+- A server error no longer shows technical details in the browser.
+- Desktop and phone app: network requests cannot reach addresses in the local network, and Android does not copy the tree data into the Google backup.
+- Notes and biographies: more thorough cleaning of pasted HTML (javascript: links, event attributes; images from other addresses send no information about the page).
+
+**Privacy**
+- Family website: photos go online without GPS data or camera information (JPEG, PNG, WebP, GIF). When that cannot be removed, only the thumbnail is published. Photo file names no longer reveal the original names.
+- Family website with living people hidden: tags on photos without a linked person are not published, and the email address for suggestions is encoded against robots.
+- Password-protected family website: stronger encryption (older websites still open), the password has at least 10 characters, and the browser keeps no offline copy of private websites.
+- GEDCOM export: a new option "Hide living people" (on by default). Living people then have only their name, sex and parents, and research notes are not exported.
+
+**Data protection**
+- Restoring a backup in MyRoots Server and in the plugin keeps the previous tree until the backup is fully uploaded. An interrupted restore goes back to the previous state.
+- Restoring a backup in the browser and in the desktop app no longer wipes the tree and photos when the backup is damaged.
+- The desktop app saves the whole tree in one transaction; a damaged entry in the database no longer blocks opening the tree (it is saved to a file next to it).
+- An error in the engine of the desktop app no longer leaves the tree half saved.
+- Several people can edit the same tree in MyRoots Server or WordPress at once: new people no longer get the same numbers, and the app shows who else is editing.
+- Trees with missing links (for example after an import) open without errors; empty links are removed.
+- GEDCOM: files with very deep nesting no longer stall the import, a warning for a person who is their own ancestor, dates with an invalid month or day, and FROM/TO ranges read as "after" and "before".
+- Archive: protection against crafted ZIP files that would fill the whole disk when unpacked.
+- Place search on the map waits and retries when the map service limits the number of requests.
+
 ## 3.2.0 (2026-11-24)
 
 - MyRoots Server: photos on the public family website load at once. The server keeps them next to the website as plain files that the hosting sends without PHP (before, every photo waited in the PHP queue).

@@ -139,3 +139,7 @@ msgid ""
 msgstr ""
 "Drzewa dodaje się, zmienia ich nazwy i usuwa w aplikacji (Drzewa "
 "genealogiczne). Każde publikuje się osobno."
+
+#: includes/class-settings.php
+msgid "This address is already used by WordPress. Choose another one."
+msgstr "Tego adresu używa już WordPress. Wybierz inny."

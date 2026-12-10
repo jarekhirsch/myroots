@@ -63,10 +63,12 @@ pub fn decode_file(raw: &[u8]) -> Result<String> {
     Ok(decode(&buf))
 }
 
+/// Deepest level of a GEDCOM line that is read (GEDCOM 5.5.1 needs about 6).
+const MAX_LEVEL: usize = 64;
+
 pub fn parse(text: &str) -> Vec<Node> {
     struct Flat {
         node: Node,
-        level: usize,
         parent: Option<usize>,
         kids: Vec<usize>,
     }
@@ -80,6 +82,12 @@ pub fn parse(text: &str) -> Vec<Node> {
         let t = line.trim_start();
         let mut it = t.splitn(2, ' ');
         let Some(level) = it.next().and_then(|l| l.parse::<usize>().ok()) else { continue };
+        // Real files nest a few levels deep. Deeper lines (a damaged or crafted file) are
+        // skipped: thousands of levels would overflow the stack while the nodes are used,
+        // and a huge number would make parent_at allocate gigabytes.
+        if level > MAX_LEVEL {
+            continue;
+        }
         let rest = it.next().unwrap_or("").trim_start();
         let (xref, rest) = if rest.starts_with('@') {
             match rest[1..].find('@') {
@@ -113,7 +121,7 @@ pub fn parse(text: &str) -> Vec<Node> {
         let value = if value.contains("@@") { value.replace("@@", "@") } else { value.to_string() };
         let idx = flat.len();
         let parent = if level > 0 { parent_at.get(level - 1).copied().flatten() } else { None };
-        flat.push(Flat { node: Node { xref, tag: tag.to_string(), value, children: vec![] }, level, parent, kids: vec![] });
+        flat.push(Flat { node: Node { xref, tag: tag.to_string(), value, children: vec![] }, parent, kids: vec![] });
         if let Some(p) = parent {
             flat[p].kids.push(idx);
         }
@@ -123,7 +131,6 @@ pub fn parse(text: &str) -> Vec<Node> {
         parent_at[level] = Some(idx);
         parent_at.truncate(level + 1);
     }
-    let _ = flat.iter().map(|f| f.level).max();
     // Build nested tree bottom-up.
     let mut built: Vec<Option<Node>> = vec![None; flat.len()];
     for i in (0..flat.len()).rev() {
@@ -467,7 +474,7 @@ fn extract(node: &Node, c: &Ctx2) -> Parsed {
         p.first_name = given;
         p.last_name = surname;
         let marnm = [name.val("_MARNM"), node.val("_MARNM")].into_iter().find(|v| !v.is_empty()).unwrap_or_default();
-        let married_name = names.iter().filter(|n| ntype(n) == "married").map(|n| split(n).1).filter(|s| !s.is_empty()).last();
+        let married_name = names.iter().filter(|n| ntype(n) == "married").map(|n| split(n).1).filter(|s| !s.is_empty()).next_back();
         if c.myroots && married_name.is_none() {
             // files of the WordPress plugin: _MARNM (or NPFX) = maiden name
             p.maiden_name = if !marnm.is_empty() { marnm } else { name.val("NPFX") };
@@ -1214,12 +1221,20 @@ pub fn import(db: &mut Database, ctx: &Ctx, text: &str, opts: &ImportOptions) ->
                 if h != child && !ops::creates_cycle(db, child, h) {
                     cp.set_parent(ParentRole::Father, Some(h), frel);
                     changed = true;
+                } else if h != child {
+                    // the file says this person is their own ancestor: the link is left out, and said so
+                    let name = |id: Id| db.persons.get(&id).map(|p| p.full_name()).unwrap_or_default();
+                    rep.warnings.push(("ancestor_cycle".into(), format!("{} / {}", name(child), name(h))));
                 }
             }
             if let Some(w) = wife {
                 if w != child && !ops::creates_cycle(db, child, w) {
                     cp.set_parent(ParentRole::Mother, Some(w), mrel);
                     changed = true;
+                } else if w != child {
+                    // the file says this person is their own ancestor: the link is left out, and said so
+                    let name = |id: Id| db.persons.get(&id).map(|p| p.full_name()).unwrap_or_default();
+                    rep.warnings.push(("ancestor_cycle".into(), format!("{} / {}", name(child), name(w))));
                 }
             }
             if changed {
@@ -1295,8 +1310,11 @@ pub struct ExportOptions {
     /// Reference photos as `media/<id>.<ext>` (for an archive export).
     pub media: bool,
     pub pets: bool,
-    /// Only published records.
+    /// Only published records (working notes left out too).
     pub published_only: bool,
+    /// Living people only with their name, sex and family links (GEDCOM RESN privacy):
+    /// no dates, places, notes, photos or other facts.
+    pub hide_living: bool,
     pub app_version: String,
     pub tree_name: String,
     /// Translated names of standard events (as for the import), so that
@@ -1314,6 +1332,7 @@ impl Default for ExportOptions {
             media: false,
             pets: true,
             published_only: false,
+            hide_living: false,
             app_version: String::new(),
             tree_name: String::new(),
             event_names: HashMap::new(),
@@ -1388,11 +1407,67 @@ pub fn ext_for_mime(mime: &str) -> &'static str {
         "audio/ogg" | "audio/opus" => "ogg",
         "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
         "audio/flac" | "audio/x-flac" => "flac",
-        _ => "jpg",
+        "image/heic" | "image/heif" => "heic",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        // other pictures (and the default of old records) as jpg; anything else is not called a photo
+        m if m.is_empty() || m.starts_with("image/") => "jpg",
+        _ => "bin",
     }
 }
 
 pub fn export(db: &Database, ctx: &Ctx, o: &ExportOptions) -> String {
+    if !o.hide_living && !o.published_only {
+        return export_all(db, ctx, o);
+    }
+    // A file for other people: a copy without what they should not get.
+    let mut d = db.clone();
+    let max_age = db.settings.max_age;
+    let mut living: Vec<Id> = Vec::new();
+    for p in d.persons.values_mut() {
+        p.research.clear();
+        if o.hide_living && crate::life::is_alive(p, max_age, ctx.today) {
+            living.push(p.id);
+            *p = Person {
+                id: p.id,
+                status: p.status,
+                first_name: p.first_name.clone(),
+                last_name: p.last_name.clone(),
+                gender: p.gender,
+                mother: p.mother,
+                mother_rel: p.mother_rel,
+                father: p.father,
+                father_rel: p.father_rel,
+                ..Default::default()
+            };
+        }
+    }
+    let living: HashSet<Id> = living.into_iter().collect();
+    for u in d.unions.values_mut() {
+        if living.contains(&u.a) && u.b.map(|b| living.contains(&b)).unwrap_or(true) {
+            // a family of living people: only that they are a couple
+            *u = Union { id: u.id, a: u.a, b: u.b, partner_first_name: u.partner_first_name.clone(), partner_last_name: u.partner_last_name.clone(), informal: u.informal, ..Default::default() };
+        }
+    }
+    let mut out = export_all(&d, ctx, o);
+    if !living.is_empty() {
+        // RESN privacy on each living person, as other programs expect
+        let mut marked = String::with_capacity(out.len() + living.len() * 16);
+        for line in out.lines() {
+            marked += line;
+            marked.push('\n');
+            if let Some(x) = line.strip_prefix("0 @I").and_then(|r| r.strip_suffix("@ INDI")) {
+                if x.parse::<Id>().map(|id| living.contains(&id)).unwrap_or(false) {
+                    marked += "1 RESN privacy\n";
+                }
+            }
+        }
+        out = marked;
+    }
+    out
+}
+
+fn export_all(db: &Database, ctx: &Ctx, o: &ExportOptions) -> String {
     let persons: BTreeMap<Id, &Person> = db.persons.iter().filter(|(_, p)| !o.published_only || p.status == Status::Published).map(|(k, v)| (*k, v)).collect();
     // Families: (father, mother) → children
     #[derive(Default)]
@@ -1859,6 +1934,37 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
     use crate::life;
+
+    #[test]
+    fn export_for_others_keeps_living_people_private() {
+        let c = Ctx::new(0, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
+        let mut db = Database::new(0);
+        let kid = Person { first_name: "Ola".into(), last_name: "Nowak".into(), birth_date: "2001-04-02".into(), birth_place: "Lublin".into(), research: "<p>tajne</p>".into(), ..Default::default() };
+        let gran = Person { first_name: "Zofia".into(), last_name: "Nowak".into(), birth_date: "1900".into(), death_date: "1980".into(), research: "<p>trop</p>".into(), ..Default::default() };
+        let k = crate::ops::create_person(&mut db, &c, kid, crate::ops::RelationEdits::default()).unwrap();
+        crate::ops::create_person(&mut db, &c, gran, crate::ops::RelationEdits::default()).unwrap();
+        let full = export(&db, &c, &ExportOptions::default());
+        assert!(full.contains("Lublin") && full.contains("tajne"));
+        let shared = export(&db, &c, &ExportOptions { hide_living: true, ..Default::default() });
+        assert!(!shared.contains("Lublin") && !shared.contains("2001") && !shared.contains("tajne") && !shared.contains("trop"));
+        assert!(shared.contains("Ola /Nowak/") && shared.contains("1980"));
+        assert!(shared.contains(&format!("0 @I{k}@ INDI\n1 RESN privacy\n")));
+    }
+
+    #[test]
+    fn deep_nesting_does_not_overflow_the_stack() {
+        // 20 000 levels in about 300 KB: crashed the WASM engine (1 MB stack) before
+        let mut g = String::from("0 HEAD\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Jan /Kowalski/\n");
+        for l in 1..20_000 {
+            g += &format!("{l} NOTE x\n");
+        }
+        g += "99999999999999 NOTE huge level\n0 TRLR\n";
+        let h = std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
+            let nodes = parse(&g);
+            nodes.len()
+        });
+        assert_eq!(h.unwrap().join().unwrap(), 3);
+    }
 
     const SAMPLE: &str = "0 HEAD\n1 CHAR UTF-8\n0 @N1@ NOTE Shared note\n1 CONT second line\n0 @S1@ SOUR\n1 TITL Parish book\n0 @I1@ INDI\n1 NAME Jan /Kowalski/\n1 SEX M\n1 BIRT\n2 DATE ABT 1900\n2 PLAC Kraków\n3 MAP\n4 LATI N50.06\n4 LONG E19.94\n2 SOUR @S1@\n1 NOTE @N1@\n1 BURI\n2 DATE 1970\n1 FAMS @F1@\n0 @I2@ INDI\n1 NAME Anna /Nowak/\n1 SEX F\n1 FAMS @F1@\n0 @I3@ INDI\n1 NAME Ewa /Kowalska/\n1 SEX F\n1 FAMC @F1@\n2 PEDI adopted\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 MARR\n2 DATE 12 JUN 1925\n1 CHIL @I3@\n0 @PET1@ _PET\n1 NAME Burek\n1 _SPECIES dog\n1 _OWNER @I1@\n0 TRLR\n";
 

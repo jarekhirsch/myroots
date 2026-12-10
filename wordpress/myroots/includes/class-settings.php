@@ -32,7 +32,13 @@ class MyRoots_Settings {
 	public static function register(): void {
 		register_setting( self::PAGE, 'myroots3_slug', [ 'type' => 'string', 'sanitize_callback' => static function ( $v ) {
 			$v = sanitize_title( (string) $v );
-			return $v === '' ? '' : $v;
+			// addresses WordPress needs itself (the website would hide them, or never show)
+			$wp = [ 'wp-admin', 'wp-content', 'wp-includes', 'wp-json', 'wp-login-php', 'feed', 'comments', 'page', 'search', 'author', 'category', 'tag', 'attachment', 'embed', 'trackback', 'xmlrpc-php', 'sitemap', 'robots-txt' ];
+			if ( in_array( $v, $wp, true ) || get_page_by_path( $v ) ) {
+				add_settings_error( 'myroots3_slug', 'myroots3_slug', __( 'This address is already used by WordPress. Choose another one.', 'myroots' ) );
+				return (string) get_option( 'myroots3_slug', '' );
+			}
+			return $v;
 		} ] );
 		register_setting( self::PAGE, 'myroots3_visibility', [ 'type' => 'string', 'sanitize_callback' => static function ( $v ) {
 			return in_array( $v, [ 'public', 'users', 'off' ], true ) ? $v : 'public';
