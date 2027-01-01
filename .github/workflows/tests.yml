@@ -73,7 +73,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           # the oldest PHP that MyRoots Server supports
           php-version: '8.0'
@@ -112,12 +112,12 @@ jobs:
       - run: npm run build:viewer
       - name: MyRoots Server and the plugin, as they are released (zipped and checked)
         run: node scripts/packages.mjs
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '7.4'
       - name: The plugin parses on PHP 7.4 (its minimum)
         run: find wordpress -name '*.php' -print0 | xargs -0 -n1 php -l
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.0'
       - name: MyRoots Server parses on PHP 8.0 (its minimum)
